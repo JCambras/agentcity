@@ -89,6 +89,6 @@ Until the researcher works end to end: no second agent, no unrelated features. W
 ## How we work
 
 - Simplest working thing first, one workflow end to end at a time. Add complexity only for a problem we've hit, never for "someday." Working software beats plans; small changes beat documents.
-- Commit small and often. Work on a branch; Jon merges. Log each consequential decision (a library, a format, a boundary) in `DECISIONS.md`: one line, what and why.
+- Commit small and often. Work on a branch; Jon merges. Log each consequential decision (a library, a format, a boundary) in `docs/decisions.md`: one line, what and why.
 
 Every line here loads in every session: keep it short and current, cut before you add, and fix what's wrong in the same change. When Jon corrects the same mistake twice, the fix belongs here.
