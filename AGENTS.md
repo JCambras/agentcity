@@ -20,25 +20,21 @@ One hand-written harness (the loop) runs every agent. Each agent is a folder of 
 None of this exists yet; set it up this way.
 
 - Python 3.12; `uv` for dependencies (`uv sync` installs).
-- We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (LangGraph, Agent SDK). Otherwise, prefer maintained open-source libraries and tools to our own code (`uv add`). Copied-in code goes in `vendor/<name>/` with its source, version, and license. Ask Jon before adding anything copyleft (GPL, AGPL): Agentcity may be sold.
-- The brain is swappable — Claude, OpenAI, or Grok, chosen per run — through one small adapter per API format; nothing else depends on the model. Grok uses OpenAI's format at a different address, so three brains need two adapters. The default model is in `harness/config.py`. Take model IDs and tool versions from provider docs, not memory.
+- We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (LangGraph, Agent SDK). Otherwise, prefer maintained open-source libraries and tools to our own code. Copied-in code goes in `vendor/<name>/` with its source, version, and license. Ask Jon before adding anything copyleft (GPL, AGPL): Agentcity may be sold.
+- The brain is swappable — Claude, OpenAI, or Grok, chosen per run — through one small adapter per API format; nothing else depends on the model. Grok shares OpenAI's format, so three brains need two adapters. The default model is in `harness/config.py`. Take model IDs and tool versions from provider docs, not memory.
 - The loop runs every tool itself, search and page fetching included, so every model gets the same tools and results. Search uses one search service; fetching is a plain web request.
 - Each run starts clean; only what it writes to files survives.
 - Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Test: `uv run pytest`.
-- Tests check properties, not wording, since phrasing varies run to run. Harness tests (loop, approval gate, limits) use a fake model, so they're free and repeatable. Real-model tests are marked `live`: `uv run pytest -m live`.
-- Code style: clear names, and plain-English comments that explain why, so Jon can follow. Readable beats short.
+- Tests check properties, not wording, since phrasing varies run to run. Harness tests (loop, approval gate, limits) use a fake model. Real-model tests are marked `live`: `uv run pytest -m live`.
+- Code style: plain-English comments that explain why, so Jon can follow. Readable beats short.
 - Secrets live in `.env` (gitignored), never in code, output, or logs; `.env.example` lists every key with a fake value.
 - Each run logs to `runs/<timestamp>-<agent>/`. `runs/`, `briefs/`, and `agents/*/memory/` are gitignored: in the repo doesn't mean safe to commit. Commit one only on purpose.
 
 ## Layout
 
 ```
-AGENTS.md       this file
-CLAUDE.md       imports this file for Claude Code
 README.md       install, run, test — written for Jon
-DECISIONS.md    decisions and why
 WORKFLOWS.md    recipes: what Jon can ask for, which agents do it, in what order
-docs/           collaboration.md: the teamwork spec
 harness/        the loop: send task and tools to the model, run the tool it asks for, repeat, stop. Readable in one sitting.
 agents/
   registry.md   one line per agent: name, what it does, what it doesn't
@@ -92,6 +88,6 @@ Until the researcher works end to end: no second agent, no unrelated features. W
 ## How we work
 
 - Simplest working thing first, one workflow end to end at a time. Add complexity only for a problem we've hit, never for "someday." Working software beats plans; small changes beat documents.
-- Commit small and often, with messages saying why. Work on a branch; Jon merges. Log each consequential decision (a library, a format, a boundary) in `DECISIONS.md`: one line, what and why.
+- Commit small and often. Work on a branch; Jon merges. Log each consequential decision (a library, a format, a boundary) in `DECISIONS.md`: one line, what and why.
 
 Every line here loads in every session: keep it short and current, cut before you add, and fix what's wrong in the same change. When Jon corrects the same mistake twice, the fix belongs here.
