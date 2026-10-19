@@ -2,7 +2,7 @@
 
 The recipes: what Jon can ask for, which agents do it, and in what order. Agents are the staff; these are the jobs. The "Say" line is what Jon would say to the button.
 
-Fill in Steps only when the agents exist. Until then, a recipe is one line under Wanted.
+Steps is the default team; the first agent listed owns the task. The owner can use a different team for a run, with a written reason (see AGENTS.md, How agents collaborate). Fill in Steps only when the agents exist. Until then, a recipe is one line under Wanted.
 
 ## Prospect brief
 - **Say:** "Brief me on <company>: <question>"

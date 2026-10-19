@@ -57,14 +57,18 @@ Every agent exists for a recipe in `WORKFLOWS.md`: no recipe, no agent. Prefer a
 
 ## How agents collaborate
 
-Extend the harness for this only when a recipe in `WORKFLOWS.md` needs two agents. The mechanisms are files, not services.
+Agents pass work through files they write and read, not by calling each other live, so every plan and handoff is something Jon can open. The harness gains team abilities — planning, parallel runs, combining results — when the first recipe needs them, not before.
 
+- **The owner picks the team.** Every task has one owner: the first agent in its recipe unless the recipe says otherwise. Before work starts, the owner reads the recipe in `WORKFLOWS.md` and `agents/registry.md`, then writes `plan.md` in the run folder: which agents, how the work splits, the expected cost, and why. The recipe's team is the starting point; a different team needs a written reason. If the plan won't fit the budget, shrink it or ask Jon.
+- **Split when it makes the result better.** Split when the work breaks into independent parts (ten bookstores → ten researcher runs in parallel), parts need different tools or permissions, the result needs a check by an agent that didn't produce it, or one agent can't hold all the material. Keep tightly linked steps in one agent. Scale to the task: a lookup is one run; broad research is one run per target. When neither clearly wins, use one agent — every handoff costs money and loses context.
+- **Copies before new agents.** Ten research tasks is one researcher run ten times. A new agent needs different instructions, tools, or done-check — not a different topic.
 - A handoff is a file, `runs/<timestamp>-<agent>/handoff.md`, with objective, context and sources, work completed, work remaining, dependencies, expected output, acceptance criteria, where to return the result, and owner.
 - The receiver reuses completed work after checking it's real, still relevant, and meets the acceptance criteria, and verifies anything questionable or consequential.
-- One owner per task combines outputs, resolves conflicting assumptions, and verifies the result.
+- The owner combines outputs, resolves conflicting assumptions, and verifies the result.
+- **Hindsight counts.** After each run, the owner adds a line to `plan.md`: would a different team have done better? When the same lesson shows up twice, propose changing the recipe's team.
 - Agents find each other in `agents/registry.md`. An agent that can't do a task hands it to one listed there or reports the gap. Never invent a collaborator.
 - Before researching, check the prior work in `knowledge/` and `runs/` that its `tools.yaml` lets it read. Load only what the task needs, and confirm it's still current. Label facts, assumptions, and unknowns.
-- Independent tasks may run in parallel, each owning its own files. Don't hand off what an agent can finish itself. A handoff's receiver gets at most the sender's permissions.
+- Parallel runs each own their own files and share the run's budget. A handoff's receiver gets at most the sender's permissions.
 - Agents say so when they disagree, hit a conflicting assumption, or are blocked.
 
 ## Hard rules
