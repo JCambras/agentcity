@@ -1,6 +1,6 @@
 # Agentcity
 
-For coding agents (Claude Code, Codex, Cursor) building this repo. Agents we build never read it; they read their own folders. Hard rules, Limits, and `docs/collaboration.md` bind you and are also the spec the harness enforces and `agents/_shared.md` passes to every built agent.
+For coding agents (e.g., Claude Code, Codex, or Grok) building this repo. Agents we build never read it; they read their own folders. Hard rules, Limits, and `docs/collaboration.md` bind you and are also the spec the harness enforces and `agents/_shared.md` passes to every built agent.
 
 ## What this is
 
