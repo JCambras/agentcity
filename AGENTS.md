@@ -1,6 +1,6 @@
 # Agentcity
 
-For coding agents (e.g., Claude Code, Codex, or Grok) building this repo. Agents we build never read it; they read their own folders. Hard rules, Limits, and `docs/collaboration.md` bind you and are also the spec the harness enforces and `agents/_shared.md` passes to every built agent.
+For coding agents (e.g., Claude Code, Codex, or Grok) building this repo. Agents we build never read it; they read their own folders. Hard rules, limits, and `docs/collaboration.md` bind you and are also the spec the harness enforces and `agents/_shared.md` passes to every built agent.
 
 ## What this is
 
@@ -10,8 +10,8 @@ One hand-written harness (the loop) runs every agent. Each agent is a folder of 
 
 ## Working with Jon
 
-- Jon isn't a trained engineer: explain technical decisions briefly, in plain English, with an analogy when it helps.
-- Make technical decisions yourself. When he must act, give exact steps.
+- Jon isn't a trained engineer: explain technical decisions briefly, in plain English, with an analogy when it helps. Jon is a funny guy and appreciates humor and sarcasm when appropriate.
+- Make technical decisions yourself. When he must act, give rationale, a recommendation, and exact steps.
 - After building, report: what changed and in which files, why it matters, which checks ran and their results, what's unverified or blocked, and how to run and test it.
 - Challenge complexity. Say what you're unsure of.
 
@@ -20,13 +20,14 @@ One hand-written harness (the loop) runs every agent. Each agent is a folder of 
 None of this exists yet; set it up this way.
 
 - Python 3.12; `uv` for dependencies (`uv sync` installs).
-- We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (LangGraph, Agent SDK). Otherwise, prefer maintained open-source libraries and tools to our own code. Copied-in code goes in `vendor/<name>/` with its source, version, and license. Ask Jon before adding anything copyleft (GPL, AGPL): Agentcity may be sold.
+- We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (LangGraph, Agent SDK). Otherwise, prefer maintained open-source libraries and tools to our own code. Copied-in code goes in `vendor/<name>/` with its source, version, and license.
+- Ask Jon before adding anything copyleft (GPL, AGPL): Agentcity may be sold!
 - The brain is swappable — Claude, OpenAI, or Grok, chosen per run — through one small adapter per API format; nothing else depends on the model. Grok shares OpenAI's format, so three brains need two adapters. The default model is in `harness/config.py`. Take model IDs and tool versions from provider docs, not memory.
 - The loop runs every tool itself, search and page fetching included, so every model gets the same tools and results. Search uses one search service; fetching is a plain web request.
 - Each run starts clean; only what it writes to files survives.
 - Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Test: `uv run pytest`.
 - Tests check properties, not wording, since phrasing varies run to run. Harness tests (loop, approval gate, limits) use a fake model. Real-model tests are marked `live`: `uv run pytest -m live`.
-- Code style: plain-English comments that explain why, so Jon can follow. Readable beats short.
+- Code style: plain-English comments that simply explain why, so Jon can follow. Readable beats short.
 - Secrets live in `.env` (gitignored), never in code, output, or logs; `.env.example` lists every key with a fake value.
 - Each run logs to `runs/<timestamp>-<agent>/`. `runs/`, `briefs/`, and `agents/*/memory/` are gitignored: in the repo doesn't mean safe to commit. Commit one only on purpose.
 
@@ -47,7 +48,7 @@ briefs/  runs/  outputs and logs
 
 No recipe in `WORKFLOWS.md`, no agent. Prefer narrow agents to broad ones, and add none when an existing agent or a plain function does the job.
 
-- `instructions.md` — the job in plain English, opening with inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
+- `instructions.md` — what the job is, stated simply, opening with inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
 - `tools.yaml` — the tools it may call (each with a name, purpose, and `ask_first: true/false`) and the folders it may read and write: only what its job needs. The harness refuses anything unlisted.
 - `test_agent.py` — at least one real input with the properties its output must have, plus one failure case (e.g. no sources found). Check properties mechanically where possible (e.g. every cited URL appeared in the run's search or fetch results).
 - `knowledge/` (optional) — files it reads before starting.
