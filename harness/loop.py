@@ -1,0 +1,150 @@
+# AGENTCITY — SHARED AGENT LOOP
+#
+# Purpose:
+# Run any AgentCity agent using the same process.
+#
+# Restaurant analogy:
+# This is the kitchen's standard operating procedure.
+# Every chef follows it, regardless of their specialty.
+#
+# Contract with the model adapter. model.reply(messages, allowed_tools) returns:
+#   {"type": "final", "text": "...", "cost": 0.01}
+#   {"type": "tool", "calls": [{"id": .., "name": .., "arguments": {..}}, ..], "cost": 0.01}
+# "cost" is optional (dollars for that call). The adapter validates the provider's
+# output into this shape, and translates `messages` back into the provider's
+# format, serializing tool `content` (raw Python) however that provider wants it.
+# Tool messages carry two extra keys for the receipt (outcome, decision);
+# the adapter ignores them.
+#
+# Returns a TICKET:
+#   status   - "done" if the meal was served, "stopped" if the kitchen halted
+#   text     - the finished meal, or the reason the kitchen stopped
+#   steps    - how many rounds the chef took
+#   seconds  - wall-clock time of the run
+#   cost     - dollars spent, as reported by the adapter
+#   messages - the full conversation, which doubles as the receipt
+
+import time
+
+
+def default_policy(agent, task, name, arguments):
+    # THE PERMISSION DESK
+    # One place decides "allow", "ask" or "block" for a specific call.
+    # A chef may be cleared for the knife; this is where you say which cuts.
+    # Grow this (paths, amounts, task scope) without touching the loop.
+    settings = agent["tools"].get(name)
+    if settings is None:
+        return "block"
+    return "ask" if settings.get("ask_first", True) else "allow"
+
+
+def run_agent(task, agent, model, tools, request_approval,
+              max_steps=10, max_seconds=300, max_cost=2.00, policy=default_policy):
+
+    # STEP 1: RECEIVE THE ORDER
+    # First Mate has assigned a task to an agent.
+
+    messages = [
+        {"role": "system", "content": agent["instructions"]},
+        {"role": "user", "content": task},
+    ]
+    allowed_tools = agent["tools"]
+    step, started, spent = 0, time.monotonic(), 0.0
+
+    def finish(status, text):
+        return {"status": status, "text": text, "steps": step,
+                "seconds": round(time.monotonic() - started, 1), "cost": round(spent, 4),
+                "messages": messages}
+
+    # STEP 2: INSPECT THE KITCHEN BEFORE SERVICE
+    # Every tool on the chef's badge must exist. Check once, up front,
+    # instead of discovering a missing tool halfway through the meal.
+
+    missing = [name for name in allowed_tools if name not in tools]
+    if missing:
+        return finish("stopped", f"Tools not available: {missing}")
+
+    # STEP 3: START SERVICE
+    # Let the agent work, but cap rounds, time and money.
+
+    for step in range(1, max_steps + 1):
+
+        # STEP 4: CHECK THE BUDGET
+        # Rounds don't tell you what the ingredients cost.
+
+        if time.monotonic() - started > max_seconds:
+            return finish("stopped", "Time budget exhausted.")
+        if spent > max_cost:
+            return finish("stopped", "Cost budget exhausted.")
+
+        # STEP 5: ASK THE CHEF WHAT TO DO
+        # If the model itself fails (outage, rate limit), stop cleanly.
+
+        try:
+            response = model.reply(messages, allowed_tools)
+        except Exception as error:
+            return finish("stopped", f"Model call failed: {error}")
+        spent += response.get("cost", 0)
+
+        # Every reply enters the history with its structure intact, final
+        # answers included, so the receipt shows how the meal ended.
+        messages.append({"role": "assistant", "content": response})
+
+        # STEP 6: CHECK IF THE MEAL IS FINISHED
+
+        kind = response.get("type")
+        if kind == "final":
+            return finish("done", response.get("text", ""))
+
+        calls = response.get("calls")
+        if kind != "tool" or not calls:
+            return finish("stopped", f"Unexpected model response: {kind!r}")
+
+        # STEP 7: WORK THROUGH THE BATCH
+        # Every requested call gets a result in the history, even when the
+        # kitchen is halting, so the transcript stays complete and replayable.
+
+        halt = None
+
+        for call in calls:
+            name, arguments = call["name"], call.get("arguments") or {}
+            decision = None if halt else policy(agent, task, name, arguments)
+
+            if halt:
+                outcome, result = "skipped", "Not run: an earlier call in this batch was blocked."
+
+            # STEP 8: ASK THE OWNER, IF THE PERMISSION DESK SAYS SO
+            # A refusal goes back to the chef as information, not as a shutdown.
+
+            elif decision == "ask" and not request_approval(name, arguments):
+                outcome, result = "denied", (f"The owner declined {name}. Do not retry it; "
+                                             "try another approach or explain what you need.")
+
+            # STEP 9: USE THE EQUIPMENT
+            # Bad arguments, wrong argument names and runtime errors all land
+            # in the same place, and all go back to the chef so it can adjust.
+
+            elif decision in ("allow", "ask"):
+                try:
+                    outcome, result = "ok", tools[name](**arguments)
+                except Exception as error:
+                    outcome, result = "failed", f"Error: {name} failed: {error}"
+
+            # STEP 10: BLOCK
+            # "block", or anything the desk didn't explicitly allow, fails closed.
+            # This is a security boundary: finish the batch's bookkeeping, then stop.
+
+            else:
+                outcome, result = "blocked", f"{name} is outside this agent's authority."
+                halt = f"Blocked: {name}."
+
+            messages.append({"role": "tool", "tool_call_id": call["id"],
+                             "content": result, "outcome": outcome, "decision": decision})
+
+        if halt:
+            return finish("stopped", halt)
+
+    # STEP 11: CLOSE THE KITCHEN
+    # Prevent an agent from running indefinitely.
+
+    return finish("stopped", "Maximum steps reached.")
