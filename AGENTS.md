@@ -36,6 +36,7 @@ AGENTS.md          this file
 CLAUDE.md          imports this file so every Claude Code session reads it
 README.md          how to install, run, and test, written for Jon
 DECISIONS.md       consequential decisions and why
+WORKFLOWS.md       the recipes: what Jon can ask for, which agents do it, in what order
 harness/           the loop: send task + tools to the model, run the tool it asks for, repeat, stop. Readable in one sitting.
 agents/
   registry.md      one line per agent: name, what it does, what it doesn't do
@@ -46,7 +47,7 @@ briefs/  runs/     outputs and logs
 
 ## What every agent is
 
-Prefer a narrow agent to a broad one, and add no agent when an existing agent or a plain function does the job.
+Every agent exists for a recipe in `WORKFLOWS.md`: no recipe, no agent. Prefer a narrow agent to a broad one, and add no agent when an existing agent or a plain function does the job.
 
 - `instructions.md` — the job, in plain English. The first lines state inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
 - `tools.yaml` — the tools it may call (each with a name, what it does, and `ask_first: true/false`) and the folders it may read and write: nothing its job doesn't need. The harness refuses anything unlisted.
@@ -56,7 +57,7 @@ Prefer a narrow agent to a broad one, and add no agent when an existing agent or
 
 ## How agents collaborate
 
-Extend the harness for this only when a second real workflow needs it. The mechanisms are files, not services.
+Extend the harness for this only when a recipe in `WORKFLOWS.md` needs two agents. The mechanisms are files, not services.
 
 - A handoff is a file, `runs/<timestamp>-<agent>/handoff.md`, with objective, context and sources, work completed, work remaining, dependencies, expected output, acceptance criteria, where to return the result, and owner.
 - The receiver reuses completed work after checking it's real, still relevant, and meets the acceptance criteria, and verifies anything questionable or consequential.
