@@ -20,10 +20,11 @@ Agentcity is an agent factory: AI agents that run a business's work — first Jo
 None of this exists yet; set it up this way.
 
 - Python 3.12, with `uv` for dependencies: `uv sync` installs.
-- Claude is the brain, called through the `anthropic` package. We write the loop ourselves, in `harness/`, to understand it: no agent frameworks (no LangGraph, no Agent SDK). The model name lives only in `harness/config.py`; take model IDs and tool versions from Anthropic's docs, not memory.
-- Web search and page fetching use Anthropic's built-in tools (no new account or key). They run on Anthropic's side, so the loop receives their results; it runs every other tool itself.
+- We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (no LangGraph, no Agent SDK).
+- The brain is swappable — Claude, OpenAI, or Grok, chosen per run. The loop reaches models through one small adapter per API format (Grok uses OpenAI's format at a different address, so three brains need two adapters), and nothing else depends on which model is running. The default model lives in `harness/config.py`. Take model IDs and tool versions from each provider's docs, not memory.
+- Every tool, web search and page fetching included, is ours: the loop runs it, so every model gets the same tools and the same results. Search goes through one search service; fetching is a plain web request.
 - Each run starts with a clean context; only what it writes to files survives.
-- Run an agent: `uv run python -m harness run <agent> "<task>"`. Test: `uv run pytest`.
+- Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Test: `uv run pytest`.
 - Tests check properties, not exact wording, because the model's phrasing varies. Harness tests (loop, approval gate, limits) use a fake model, so they're free and repeatable. Real-model tests are marked `live`: `uv run pytest -m live`.
 - Secrets live in `.env` (gitignored); `.env.example` lists every key with a fake value. Secrets never appear in code, output, or logs.
 - Every run logs to `runs/<timestamp>-<agent>/`. `runs/`, `briefs/`, and `agents/*/memory/` are gitignored: being in the repo doesn't make them safe to commit. Commit one only on purpose.
@@ -35,7 +36,7 @@ AGENTS.md          this file
 CLAUDE.md          imports this file so every Claude Code session reads it
 README.md          how to install, run, and test, written for Jon
 DECISIONS.md       consequential decisions and why
-harness/           the loop: send task + tools to Claude, run the tool it asks for, repeat, stop. Readable in one sitting.
+harness/           the loop: send task + tools to the model, run the tool it asks for, repeat, stop. Readable in one sitting.
 agents/
   registry.md      one line per agent: name, what it does, what it doesn't do
   _shared.md       rules prepended to every agent's instructions at runtime
@@ -89,7 +90,7 @@ Never report an action as done without confirming its result. A citation or the 
 
 ## First session on an empty repo
 
-In order, showing Jon the result after each: (1) set up the stack and write `README.md`; (2) write the loop in `harness/`, with the approval gate and limits; (3) write `agents/_shared.md` from the three sections named at the top, then build `agents/researcher/` to the starting spec in its `instructions.md` and run it on a real company; (4) write `agents/registry.md`; (5) fix whatever in this file proved wrong. When this file is silent on something that matters, ask.
+In order, showing Jon the result after each: (1) set up the stack and write `README.md`; (2) write the loop in `harness/`, with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from the three sections named at the top, then build `agents/researcher/` to the starting spec in its `instructions.md` and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever in this file proved wrong. When this file is silent on something that matters, ask.
 
 Until the researcher works end to end: no second agent and no unrelated features. Everything it needs — secrets handling, error recovery, tests — is part of it. Delete this section once the researcher is accepted.
 
