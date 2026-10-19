@@ -1,6 +1,6 @@
 # Agentcity
 
-For coding agents (e.g., Claude Code, Codex, or Grok) building this repo. Agents we build never read it; they read their own folders. Hard rules, limits, and `docs/collaboration.md` bind you and are also the spec the harness enforces and `agents/_shared.md` passes to every built agent.
+For coding agents (e.g., Claude Code, Codex, or Grok) building this repo. Agents we build never read it; they read their own folders. Hard rules and limits bind you and are also the spec the harness enforces and `agents/_shared.md` passes to every built agent.
 
 ## What this is
 
@@ -35,7 +35,6 @@ None of this exists yet; set it up this way.
 
 ```
 README.md       install, run, test — written for Jon
-WORKFLOWS.md    recipes: what Jon can ask for, which agents do it, in what order
 harness/        the loop: send task and tools to the model, run the tool it asks for, repeat, stop. Readable in one sitting.
 agents/
   registry.md   one line per agent: name, what it does, what it doesn't
@@ -46,7 +45,7 @@ briefs/  runs/  outputs and logs
 
 ## What every agent is
 
-No recipe in `WORKFLOWS.md`, no agent. Prefer narrow agents to broad ones, and add none when an existing agent or a plain function does the job.
+Prefer narrow agents to broad ones, and add none when an existing agent or a plain function does the job.
 
 - `instructions.md` — what the job is, stated simply, opening with inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
 - `tools.yaml` — the tools it may call (each with a name, purpose, and `ask_first: true/false`) and the folders it may read and write: only what its job needs. The harness refuses anything unlisted.
@@ -56,7 +55,7 @@ No recipe in `WORKFLOWS.md`, no agent. Prefer narrow agents to broad ones, and a
 
 ## How agents collaborate
 
-No team machinery until a recipe needs more than one agent. Until then, a recipe's first agent runs it alone and ends each run with one line: would a team have done better? Read `docs/collaboration.md` before touching the coordinator, delegation, handoffs, plans, or `agents/_shared.md`.
+Not designed yet. Build no team machinery (coordinator, delegation, handoffs) until Jon decides how it works. Until then, each agent works alone and ends each run with one line: would a team have done better?
 
 ## Hard rules
 
@@ -82,7 +81,7 @@ Never report done without confirming the result; a citation or the model's certa
 
 ## First session on an empty repo
 
-In order, showing Jon each result: (1) set up the stack and `README.md`; (2) write the loop in `harness/` with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from the three sources named at the top, then build `agents/researcher/` to its starting spec (`instructions.md`) and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever here proved wrong. Where this file is silent on something that matters, ask.
+In order, showing Jon each result: (1) set up the stack and `README.md`; (2) write the loop in `harness/` with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from Hard rules and Limits, then get the researcher's instructions from Jon, build `agents/researcher/`, and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever here proved wrong. Where this file is silent on something that matters, ask.
 
 Until the researcher works end to end: no second agent, no unrelated features. What it needs — secrets handling, error recovery, tests — is part of it. Delete this section once it's accepted.
 
