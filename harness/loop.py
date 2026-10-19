@@ -39,7 +39,7 @@ def default_policy(agent, task, name, arguments):
 
 
 def run_agent(task, agent, model, tools, request_approval,
-              max_steps=10, max_seconds=300, max_cost=2.00, policy=default_policy):
+              max_steps=10, max_seconds=350, max_cost=2.00, policy=default_policy):
 
     # STEP 1: RECEIVE THE ORDER
     # First Mate has assigned a task to an agent.
