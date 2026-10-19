@@ -1,0 +1,17 @@
+# How agents collaborate
+
+Read this before working on the coordinator, delegation, handoffs, plans, or `agents/_shared.md`. It is the spec for all of them, and `agents/_shared.md` passes its runtime rules to every built agent. None of the team machinery gets built until a recipe in `WORKFLOWS.md` needs more than one agent.
+
+The **coordinator** is the front door: Jon talks to it, and it runs the crew. It matches the request to a recipe in `WORKFLOWS.md`, picks the team, delegates, combines the results, and reports. It never does the work itself. It arrives when a recipe needs more than one agent or hindsight shows a team would have done better; until then, a recipe's first agent runs it alone and ends each run with one line: would a team have done better?
+
+- **Jon sees outcomes, not machinery:** the result, decisions only he can make, failures, and cost. Plans, handoffs, and logs are the flight recorder — always kept, read when something goes wrong or before an agent gets more autonomy.
+- **The coordinator picks the team.** It starts from the recipe's team and checks `agents/registry.md`, and writes the run's `plan.md`: which agents, how the work splits, the expected cost, and the reason for any change from the recipe. It can revise the plan as results come in. If the plan won't fit the budget, shrink it or ask Jon.
+- **Split when it makes the result better.** Split when the work breaks into independent parts (ten bookstores → ten researcher runs in parallel), parts need different tools or permissions, the result needs a check by an agent that didn't produce it, or one agent can't hold all the material. Keep tightly linked steps in one agent. Scale to the task: a lookup is one run; broad research is one run per target. When neither clearly wins, use one agent — every handoff costs money and loses context.
+- **Copies before new agents.** Ten research tasks is one researcher run ten times. A new agent needs different instructions, tools, or done-check — not a different topic.
+- **Delegation goes through the harness.** The coordinator calls a delegate tool; the harness runs the worker, returns its result, and saves the handoff to `runs/<timestamp>-<agent>/handoff.md`: objective, context and sources, work completed, work remaining, dependencies, expected output, acceptance criteria, and where to return the result. It feels live to the coordinator and survives a crash. Only the coordinator delegates, picking from `agents/registry.md`; a worker that can't finish reports the gap back. Never invent a collaborator.
+- The receiver reuses completed work after checking it's real, still relevant, and meets the acceptance criteria, and verifies anything questionable or consequential.
+- The coordinator combines outputs, resolves conflicting assumptions, and verifies the result.
+- **Hindsight counts.** After each run, the coordinator adds a line to `plan.md`: would a different team have done better? When the same lesson shows up twice, it proposes changing the recipe's team.
+- Before researching, check the prior work in `knowledge/` and `runs/` that its `tools.yaml` lets it read. Load only what the task needs, and confirm it's still current. Label facts, assumptions, and unknowns.
+- **Delegation never adds permissions:** every agent runs with its own `tools.yaml`, whoever called it. Parallel runs each own their own files and share the run's budget.
+- Agents say so when they disagree, hit a conflicting assumption, or are blocked.
