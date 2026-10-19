@@ -57,7 +57,7 @@ Every agent exists for a recipe in `WORKFLOWS.md`: no recipe, no agent. Prefer a
 
 ## How agents collaborate
 
-Agents pass work through files they write and read, not by calling each other live, so every plan and handoff is something Jon can open. The harness gains team abilities — planning, parallel runs, combining results — when the first recipe needs them, not before.
+Agents pass work through files, not by calling each other live: the owner writes the plan, the harness carries it out, and every plan and handoff is a file Jon can open. The harness gains parallel runs and result-combining when a recipe needs them, or when hindsight shows a team would have done better — not before.
 
 - **The owner picks the team.** Every task has one owner: the first agent in its recipe unless the recipe says otherwise. Before work starts, the owner reads the recipe in `WORKFLOWS.md` and `agents/registry.md`, then writes `plan.md` in the run folder: which agents, how the work splits, the expected cost, and why. The recipe's team is the starting point; a different team needs a written reason. If the plan won't fit the budget, shrink it or ask Jon.
 - **Split when it makes the result better.** Split when the work breaks into independent parts (ten bookstores → ten researcher runs in parallel), parts need different tools or permissions, the result needs a check by an agent that didn't produce it, or one agent can't hold all the material. Keep tightly linked steps in one agent. Scale to the task: a lookup is one run; broad research is one run per target. When neither clearly wins, use one agent — every handoff costs money and loses context.
