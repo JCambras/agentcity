@@ -1,0 +1,104 @@
+# Agentcity
+
+**An agent factory: AI agents that run a business, one job each.**
+
+Agentcity runs AI agents that do real work, first for Cambras Technologies and later for others. Every agent runs on the same small loop. What changes from one agent to the next is its job, instructions, tools and permissions, not the machinery. The hundredth agent should be a folder, not another codebase.
+
+It starts with single agents that each do one job reliably. The goal is agents that hand work to each other and get better at it over time. That teamwork isn't designed yet, so for now each agent works alone.
+
+This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AGENTS.md).
+
+## What works right now
+
+*Last updated: 2026-10-20.* If a command fails, check this list first. The thing you tried may not be built yet.
+
+- [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
+- [ ] Model adapters (Claude, OpenAI, Grok)
+- [ ] Install command (`uv sync`)
+- [ ] Adding your API keys (a `.env` file)
+- [ ] Free setup check (`uv run pytest`)
+- [ ] Researcher agent
+- [ ] Run command (`uv run python -m harness run researcher "..."`)
+
+**Next milestone:** a researcher agent that investigates a real opportunity, cites sources you can check, and handles common failures. No second agent gets built until you've run the researcher from this README without help.
+
+## How a run works
+
+1. You give an agent a task.
+2. The loop sends the task to the model you picked for this run: Claude, OpenAI or Grok.
+3. The model either answers or asks to use a tool. The loop checks the agent's permissions, then runs the tool or asks you first, and passes the result back to the model.
+4. This repeats until the model finishes or a limit hits. The limits are rounds, time and money.
+5. You get the result or a reason it stopped, plus a record of every step.
+
+The loop explains itself in comments, kitchen analogy and all: [harness/loop.py](harness/loop.py).
+
+## What agents won't do without asking
+
+An agent works alone inside its task, the tools and folders it's allowed, and its budget. It asks you first before it:
+
+- spends money, signs up for anything, or agrees to anything on the business's behalf
+- messages a person (email, Slack, text, posting)
+- deletes or overwrites anything git can't restore, or another task's work
+- deploys or publishes
+- pushes to `main`
+- creates or changes credentials or permissions
+
+It also asks, with a recommendation, when you'd have an opinion: a name, a price, who to contact.
+
+Approving one action doesn't approve similar ones. The full rules are under Hard rules in [AGENTS.md](AGENTS.md).
+
+## Before you start (one time)
+
+1. **Open Terminal.** Press Cmd+Space, type "Terminal", then press Enter.
+2. **Install uv,** which manages Python and libraries for this project. Paste this:
+   ```
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+   Close Terminal, open a new window, and check that it worked:
+   ```
+   uv --version
+   ```
+   If it worked, you'll see `uv` and a version number. If you see `command not found`, you're still in the old window. Open a new one.
+3. **Get the code.** The repo is private, so use GitHub Desktop. Install it from [desktop.github.com](https://desktop.github.com), sign in with your GitHub account, then File → Clone Repository → `JCambras/agentcity`. By default it lands in Documents → GitHub → agentcity.
+4. **Set up an API account for at least one brain:** Anthropic Console, OpenAI Platform, or xAI. Each needs billing turned on. A Claude Pro, ChatGPT Plus or X Premium subscription is **not** an API account. With only a subscription, your key will fail.
+5. **Set a monthly spend limit** on each provider's website. The loop aims to stop a run at $2, but it can overshoot: it checks between model calls, and it only counts what the adapter reports. The provider's limit is your real safety net.
+
+## How a run ends
+
+Every run ends one of three ways.
+
+- **`done`**: the agent says it finished. That's the agent's claim, not proof. Check the work.
+- **`stopped`**: the loop halted early, with one of the reasons in the table.
+- **A crash**: a wall of text ending in a line like `SomethingError: ...`. That's a bug. Copy the last 20 lines and give them to your coding agent.
+
+| Message | What it means | What to do |
+|---|---|---|
+| `Tools not available: [...]` | The agent lists a tool the harness doesn't have | It's a bug. Give it to your coding agent. |
+| `Time budget exhausted.` `Cost budget exhausted.` `Maximum steps reached.` | The run hit a limit | Narrow the task, or have your coding agent raise the limit |
+| `Model call failed: ...` | The AI company's API refused the call or broke | Check the key, the billing, and the model name |
+| `Unexpected model response: ...` | The adapter got a reply it didn't understand | It's a bug. Give it to your coding agent. |
+| `Blocked: <tool>.` | The agent tried something it isn't allowed to do | The rules worked. Read what it tried. |
+
+## Where things live
+
+| Path | What it is | Can you edit it? |
+|---|---|---|
+| `README.md` | This file | Yes. Coding agents must update it whenever a command or folder changes. |
+| `AGENTS.md` | Rules for coding agents | Yes, carefully. Every session loads it. |
+| `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
+| `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
+| `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
+
+`agents/`, `runs/` and `briefs/` will appear as the researcher gets built, and you'll create `.env` yourself when it's time for keys. This table grows as they do.
+
+## Getting updates
+
+After you merge a branch on GitHub, bring it to your Mac in GitHub Desktop: click **Fetch origin**. When the button changes to **Pull origin**, click it again.
+
+## How we build
+
+Simplest working thing first. One job per agent. The brain is swappable. Proof beats the model's confidence. The full version is in [AGENTS.md](AGENTS.md), under How we work and Definition of done.
+
+---
+
+*Build one agent that works. Then build a city.*
