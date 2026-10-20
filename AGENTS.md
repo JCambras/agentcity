@@ -17,7 +17,7 @@ One hand-written harness (the loop) runs every agent. Each agent is a folder of 
 
 ## Stack and commands
 
-None of this exists yet; set it up this way.
+Not all of this exists yet (README's "What works right now" says what does); set up the rest this way.
 
 - Python 3.12; `uv` for dependencies (`uv sync` installs).
 - We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (LangGraph, Agent SDK). Otherwise, prefer maintained open-source libraries and tools to our own code. Copied-in code goes in `vendor/<name>/` with its source, version, and license.
@@ -40,6 +40,7 @@ agents/
   registry.md   one line per agent: name, what it does, what it doesn't
   _shared.md    rules prepended to every agent's instructions at runtime
   <name>/       one folder per agent
+tests/          harness tests (fake model); each agent's tests live in its folder
 briefs/  runs/  outputs and logs
 ```
 
@@ -67,7 +68,7 @@ In a conflict, truthfulness, authorized boundaries, and protecting Jon's data be
 
 ## Limits
 
-- Each run has a turn limit, cost cap, and per-tool retry limit, set in `harness/config.py` (start: 25 turns, $2, 2 retries). Delegated work shares the run's budget.
+- Each run has a turn limit, time limit, cost cap, and per-tool retry limit, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries). Delegated work shares the run's budget.
 - Before retrying anything that may already have happened (a message sent, a file written, money spent), check whether it did.
 - When a limit hits, progress stalls, or Jon says stop (he can, anytime): stop, keep the partial work, and report what's needed to continue.
 

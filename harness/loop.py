@@ -7,10 +7,13 @@
 # This is the kitchen's standard operating procedure.
 # Every chef follows it, regardless of their specialty.
 #
-# Contract with the model adapter. model.reply(messages, allowed_tools) returns:
+# Contract with the model adapter. model.reply(messages, allowed_tools, seconds_left)
+# must finish within seconds_left, retries included, and returns:
 #   {"type": "final", "text": "...", "cost": 0.01}
 #   {"type": "tool", "calls": [{"id": .., "name": .., "arguments": {..}}, ..], "cost": 0.01}
-# "cost" is optional (dollars for that call). The adapter validates the provider's
+# "cost" is required (dollars for that call). If a call fails after the provider
+# billed it, the adapter puts that amount on the error as `cost` so it still
+# counts against the budget. The adapter validates the provider's
 # output into this shape, and translates `messages` back into the provider's
 # format, serializing tool `content` (raw Python) however that provider wants it.
 # Tool messages carry two extra keys for the receipt (outcome, decision);
@@ -26,6 +29,8 @@
 
 import time
 
+from harness import config
+
 
 def default_policy(agent, task, name, arguments):
     # THE PERMISSION DESK
@@ -39,7 +44,8 @@ def default_policy(agent, task, name, arguments):
 
 
 def run_agent(task, agent, model, tools, request_approval,
-              max_steps=10, max_seconds=350, max_cost=2.00, policy=default_policy):
+              max_steps=config.MAX_STEPS, max_seconds=config.MAX_SECONDS,
+              max_cost=config.MAX_COST, policy=default_policy):
 
     # STEP 1: RECEIVE THE ORDER
     # First Mate has assigned a task to an agent.
@@ -49,7 +55,7 @@ def run_agent(task, agent, model, tools, request_approval,
         {"role": "user", "content": task},
     ]
     allowed_tools = agent["tools"]
-    step, started, spent = 0, time.monotonic(), 0.0
+    step, started, spent, last_cost = 0, time.monotonic(), 0.0, 0.0
 
     def finish(status, text):
         return {"status": status, "text": text, "steps": step,
@@ -70,21 +76,35 @@ def run_agent(task, agent, model, tools, request_approval,
     for step in range(1, max_steps + 1):
 
         # STEP 4: CHECK THE BUDGET
-        # Rounds don't tell you what the ingredients cost.
+        # Rounds don't tell you what the ingredients cost. Each call re-sends
+        # the whole conversation, so the next call usually costs at least as
+        # much as the last. Stop before a call that would likely go over,
+        # not after.
 
-        if time.monotonic() - started > max_seconds:
+        seconds_left = max_seconds - (time.monotonic() - started)
+        if seconds_left <= 0:
             return finish("stopped", "Time budget exhausted.")
         if spent > max_cost:
             return finish("stopped", "Cost budget exhausted.")
+        if spent + last_cost > max_cost:
+            return finish("stopped", "Cost budget nearly exhausted: the next call would likely go over.")
 
         # STEP 5: ASK THE CHEF WHAT TO DO
-        # If the model itself fails (outage, rate limit), stop cleanly.
+        # If the model itself fails (outage, rate limit), stop cleanly. A
+        # failed call can still be billed, so count whatever it cost.
 
         try:
-            response = model.reply(messages, allowed_tools)
+            response = model.reply(messages, allowed_tools, seconds_left)
         except Exception as error:
+            spent += getattr(error, "cost", 0)
             return finish("stopped", f"Model call failed: {error}")
-        spent += response.get("cost", 0)
+
+        # Every call must say what it cost. A missing cost would look free,
+        # and the cost budget would never run out.
+        if "cost" not in response:
+            return finish("stopped", "The model adapter didn't report the call's cost.")
+        spent += response["cost"]
+        last_cost = response["cost"]
 
         # Every reply enters the history with its structure intact, final
         # answers included, so the receipt shows how the meal ended.

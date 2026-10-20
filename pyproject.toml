@@ -1,0 +1,22 @@
+[project]
+name = "agentcity"
+version = "0.1.0"
+description = "An agent factory: AI agents that run a business, one job each."
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=3.35.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+# Harness tests live in tests/; each agent's test_agent.py lives in its folder.
+testpaths = ["tests", "agents"]
+# importlib mode lets every agent have a file called test_agent.py.
+# Real-model tests cost money, so they only run when asked: uv run pytest -m live
+addopts = "--import-mode=importlib -m 'not live'"
+markers = ["live: calls a real model API and costs money"]
