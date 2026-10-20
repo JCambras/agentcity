@@ -25,26 +25,43 @@
 #   {"type": "tool",  "calls": [...], "cost": 0.01, "items": [...]}
 # "items" is the provider's raw reply. The loop stores it in the history
 # untouched, and we replay it on the next call, because the provider needs
-# its own earlier turns back (including any hidden "reasoning" notes).
+# its own earlier turns back, including its encrypted "reasoning" notes.
 
 import json
 import os
 
 from openai import OpenAI
 
-# Dollars per 1 million tokens: (input, output). Standard tier, short context.
-# Sources: developers.openai.com/api/docs/pricing and docs.x.ai/docs/models,
-# checked 2026-10-20. Prices change: re-check when a bill looks wrong.
+# Every model we can use: who serves it, and what it costs.
+# Prices are dollars per 1 million tokens: (input, output).
+#
+# Sources, checked 2026-10-20: developers.openai.com/api/docs/pricing and
+# docs.x.ai/developers/pricing (standard tier, no regional or priority extras).
+#
+# These prices lean high on purpose, so the budget stops a run early rather
+# than late:
+#   - OpenAI charges extra for "cache writes," and the usage report doesn't
+#     say how many input tokens were cache writes. So every OpenAI input
+#     token is priced at the cache-write rate, the highest input rate.
+#   - Cached-input discounts are ignored.
+#   - Above LONG_CONTEXT tokens of input, every token in that call is priced
+#     at the long-context rate.
+#
 # A model that isn't listed here is refused before any money is spent, so
 # the cost cap can never be quietly switched off by a missing price.
-PRICES = {
-    "gpt-6-astra": (10.00, 50.00),
-    "gpt-6.1-sol": (2.00, 10.00),
-    "gpt-6-luna": (0.10, 0.50),
-    "grok-4.7": (2.00, 6.00),
+MODELS = {
+    "gpt-6-astra": {"provider": "openai", "short": (12.50, 50.00), "long": (25.00, 75.00)},
+    "gpt-6.1-sol": {"provider": "openai", "short": (2.50, 10.00), "long": (5.00, 15.00)},
+    "gpt-6-luna":  {"provider": "openai", "short": (0.125, 0.50), "long": (0.25, 0.75)},
+    "grok-4.7":    {"provider": "grok",   "short": (2.00, 6.00),  "long": (4.00, 12.00)},
 }
 
-# Where each provider lives, and which secret in .env unlocks it.
+# xAI switches to long-context rates at 200,000 input tokens. OpenAI's page
+# lists long-context rates but no threshold, so we use the same, lower
+# number for both: if anything, it switches to the higher rate too early.
+LONG_CONTEXT = 200_000
+
+# Where each provider lives, and which secret unlocks it.
 PROVIDERS = {
     "openai": {"base_url": None, "key": "OPENAI_API_KEY"},  # None = OpenAI's default
     "grok": {"base_url": "https://api.x.ai/v1", "key": "XAI_API_KEY"},
@@ -53,39 +70,62 @@ PROVIDERS = {
 
 class OpenAIFormat:
 
-    def __init__(self, provider, model, client=None):
+    # max_output_tokens caps the size of one reply, which caps what one call
+    # can cost. OpenAI counts the model's hidden reasoning against this cap;
+    # xAI doesn't, so on Grok it only limits the visible answer.
+    #
+    # timeout is how long to wait for one reply. 300 seconds fits inside the
+    # loop's 350-second run budget. xAI suggests 900 for heavy reasoning, but
+    # one call that long would blow the whole run's time budget anyway.
+    # Both numbers are first guesses; real runs will tell us if they're wrong.
+    def __init__(self, model, client=None, max_output_tokens=16_000, timeout=300):
         # Refuse up front, before spending a cent, if we can't price the model.
-        if model not in PRICES:
-            raise ValueError(f"No price on file for {model!r}. Add it to PRICES "
-                             f"from the provider's pricing page. Known: {sorted(PRICES)}")
-        if provider not in PROVIDERS:
-            raise ValueError(f"Unknown provider {provider!r}. Use one of: {sorted(PROVIDERS)}")
+        if model not in MODELS:
+            raise ValueError(f"No price on file for {model!r}. Add it to MODELS "
+                             f"from the provider's pricing page. Known: {sorted(MODELS)}")
         self.model = model
+        self.max_output_tokens = max_output_tokens
 
-        # Tests pass in a fake client. Real runs build one from the secret key.
+        # The model decides the provider, so you can't send a GPT model to
+        # xAI's address by mistake. One adapter serves one provider for the
+        # whole run: reasoning notes from one provider mean nothing to another.
         if client is None:
+            provider = MODELS[model]["provider"]
             settings = PROVIDERS[provider]
             api_key = os.environ.get(settings["key"])
             if not api_key:
                 raise RuntimeError(f"{settings['key']} isn't set, so there's no way to reach {provider}.")
-            # The SDK retries rate limits and outages twice on its own (our limit
-            # in AGENTS.md). The timeout stops one slow call from blowing
-            # through the loop's time budget, which it only checks between calls.
+            # The SDK retries rate limits and outages twice on its own,
+            # matching the retry limit in AGENTS.md.
             client = OpenAI(api_key=api_key, base_url=settings["base_url"],
-                            max_retries=2, timeout=120)
+                            max_retries=2, timeout=timeout)
         self.client = client
 
     def reply(self, messages, allowed_tools):
         instructions, conversation = translate_messages(messages)
-        request = {"model": self.model, "instructions": instructions, "input": conversation}
+        request = {
+            "model": self.model,
+            "instructions": instructions,
+            "input": conversation,
+            "max_output_tokens": self.max_output_tokens,
+            # We keep the whole conversation ourselves, so the provider
+            # doesn't need to. Without this, OpenAI keeps it for 30+ days.
+            "store": False,
+            # With storage off, the model's reasoning notes only survive to
+            # the next call if the provider sends them to us, sealed, and we
+            # send them back. This asks for them.
+            "include": ["reasoning.encrypted_content"],
+        }
         if allowed_tools:
             request["tools"] = translate_tools(allowed_tools)
 
         response = self.client.responses.create(**request)
 
-        # A reply that was cut off mid-thought isn't an answer. Stop cleanly.
-        if response.status == "incomplete":
-            raise RuntimeError(f"The model's reply was cut off: {response.incomplete_details}")
+        # Anything other than "completed" (cut off, failed, cancelled,
+        # still running) isn't an answer. Stop cleanly and say why.
+        if response.status != "completed":
+            details = response.error or response.incomplete_details
+            raise RuntimeError(f"The model's reply didn't complete ({response.status}): {details}")
 
         cost = cost_of(self.model, response.usage)
         items = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
@@ -106,6 +146,10 @@ def translate_messages(messages):
     for message in messages:
         role = message["role"]
         if role == "system":
+            # The loop writes exactly one. A second would silently replace
+            # the first, so refuse instead.
+            if instructions is not None:
+                raise ValueError("More than one system message; the house format allows one.")
             instructions = message["content"]
         elif role == "user":
             conversation.append({"role": "user", "content": message["content"]})
@@ -133,6 +177,8 @@ def translate_tools(allowed_tools):
 def parse_arguments(item):
     # The provider sends arguments as a string of JSON. Garbled JSON means we
     # can't know what the model wanted, so stop rather than guess.
+    # This only checks the arguments are readable. Whether they're the right
+    # ones for the tool is checked when the loop runs the tool.
     try:
         arguments = json.loads(item.get("arguments") or "{}")
     except json.JSONDecodeError:
@@ -154,9 +200,8 @@ def cost_of(model, usage):
     tokens_out = used.get("output_tokens", used.get("completion_tokens"))
     if tokens_in is None or tokens_out is None:
         raise RuntimeError(f"Couldn't read token counts from the provider's usage report: {used}")
-    # Cached-input discounts are ignored on purpose: it overstates cost
-    # slightly, which errs toward stopping early rather than overspending.
-    price_in, price_out = PRICES[model]
+    rates = MODELS[model]["long" if tokens_in >= LONG_CONTEXT else "short"]
+    price_in, price_out = rates
     return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
 
 
