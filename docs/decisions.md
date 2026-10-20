@@ -14,3 +14,4 @@ What we decided and why, newest at the bottom.
 - 2026-10-20 — OpenAI and Grok are reached through OpenAI's Responses API, not Chat Completions: OpenAI's newest models need it for tool calls, and xAI calls Chat Completions deprecated.
 - 2026-10-20 — An adapter refuses any model with no price on file and stops a run when the provider doesn't report usage, so the cost cap can't be silently switched off.
 - 2026-10-20 — Model requests are stateless (`store: false`): we keep the conversation ourselves, so OpenAI and xAI don't need to keep a copy.
+- 2026-10-20 — The loop owns time and money: it stops before a call the last call's cost says would go over budget, gives the adapter a hard deadline that covers retries, and counts what failed calls were billed.

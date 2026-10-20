@@ -32,6 +32,8 @@ import os
 
 from openai import OpenAI
 
+from harness import config
+
 # Every model we can use: who serves it, and what it costs.
 # Prices are dollars per 1 million tokens: (input, output).
 #
@@ -70,15 +72,12 @@ PROVIDERS = {
 
 class OpenAIFormat:
 
-    # max_output_tokens caps the size of one reply, which caps what one call
-    # can cost. OpenAI counts the model's hidden reasoning against this cap;
-    # xAI doesn't, so on Grok it only limits the visible answer.
-    #
-    # timeout is how long to wait for one reply. 300 seconds fits inside the
-    # loop's 350-second run budget. xAI suggests 900 for heavy reasoning, but
-    # one call that long would blow the whole run's time budget anyway.
-    # Both numbers are first guesses; real runs will tell us if they're wrong.
-    def __init__(self, model, client=None, max_output_tokens=16_000, timeout=300):
+    # max_output_tokens caps how long one reply can be. That limits cost, but
+    # it isn't a dollar ceiling: OpenAI counts the model's hidden reasoning
+    # against the cap, while xAI doesn't, so Grok's reasoning can run past it.
+    # The loop's budget check is what actually stops spending.
+    # 16,000 is a first guess; real runs will tell us if it's wrong.
+    def __init__(self, model, client=None, max_output_tokens=16_000):
         # Refuse up front, before spending a cent, if we can't price the model.
         if model not in MODELS:
             raise ValueError(f"No price on file for {model!r}. Add it to MODELS "
@@ -95,13 +94,13 @@ class OpenAIFormat:
             api_key = os.environ.get(settings["key"])
             if not api_key:
                 raise RuntimeError(f"{settings['key']} isn't set, so there's no way to reach {provider}.")
-            # The SDK retries rate limits and outages twice on its own,
-            # matching the retry limit in AGENTS.md.
+            # The SDK retries rate limits and outages on its own, up to the
+            # limit in config.py.
             client = OpenAI(api_key=api_key, base_url=settings["base_url"],
-                            max_retries=2, timeout=timeout)
+                            max_retries=config.MAX_RETRIES)
         self.client = client
 
-    def reply(self, messages, allowed_tools):
+    def reply(self, messages, allowed_tools, seconds_left):
         instructions, conversation = translate_messages(messages)
         request = {
             "model": self.model,
@@ -119,20 +118,35 @@ class OpenAIFormat:
         if allowed_tools:
             request["tools"] = translate_tools(allowed_tools)
 
-        response = self.client.responses.create(**request)
+        # The loop owns the clock. The first try and each retry get an equal
+        # share of the time left, so together they can't run past the
+        # run's deadline.
+        per_try = seconds_left / (config.MAX_RETRIES + 1)
+        response = self.client.with_options(timeout=per_try).responses.create(**request)
 
-        # Anything other than "completed" (cut off, failed, cancelled,
-        # still running) isn't an answer. Stop cleanly and say why.
-        if response.status != "completed":
-            details = response.error or response.incomplete_details
-            raise RuntimeError(f"The model's reply didn't complete ({response.status}): {details}")
+        # Count the money first. A reply that failed, was cut off, or came
+        # back garbled may still have been billed, and it must count against
+        # the budget either way.
+        cost = cost_of(self.model, response.usage) if response.usage is not None else None
+        try:
+            # Anything other than "completed" (cut off, failed, cancelled,
+            # still running) isn't an answer. Stop cleanly and say why.
+            if response.status != "completed":
+                details = response.error or response.incomplete_details
+                raise RuntimeError(f"The model's reply didn't complete ({response.status}): {details}")
+            # No usage report means no way to count the money, so stop the
+            # run rather than let it continue as if the call were free.
+            if cost is None:
+                raise RuntimeError("The provider didn't report token usage, so the cost can't be counted.")
 
-        cost = cost_of(self.model, response.usage)
-        items = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
+            items = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
+            calls = [{"id": item["call_id"], "name": item["name"],
+                      "arguments": parse_arguments(item)}
+                     for item in items if item.get("type") == "function_call"]
+        except Exception as error:
+            error.cost = cost or 0.0  # the loop adds this to the run's spending
+            raise
 
-        calls = [{"id": item["call_id"], "name": item["name"],
-                  "arguments": parse_arguments(item)}
-                 for item in items if item.get("type") == "function_call"]
         if calls:
             return {"type": "tool", "calls": calls, "cost": cost, "items": items}
         return {"type": "final", "text": response.output_text, "cost": cost, "items": items}
@@ -177,8 +191,10 @@ def translate_tools(allowed_tools):
 def parse_arguments(item):
     # The provider sends arguments as a string of JSON. Garbled JSON means we
     # can't know what the model wanted, so stop rather than guess.
-    # This only checks the arguments are readable. Whether they're the right
-    # ones for the tool is checked when the loop runs the tool.
+    # This only checks the arguments are readable. When the loop runs the
+    # tool, Python itself rejects argument names the tool doesn't take, and
+    # that error goes back to the model. Value types aren't checked yet:
+    # add that with the first tool that writes, spends, or sends.
     try:
         arguments = json.loads(item.get("arguments") or "{}")
     except json.JSONDecodeError:
@@ -189,20 +205,34 @@ def parse_arguments(item):
 
 
 def cost_of(model, usage):
-    # No usage report means no way to count the money, so stop the run
-    # rather than let it continue as if every call were free.
-    if usage is None:
-        raise RuntimeError("The provider didn't report token usage, so the cost can't be counted.")
-    # OpenAI says input_tokens/output_tokens. xAI's docs show both those and
-    # the older prompt_tokens/completion_tokens, so accept either.
+    # OpenAI says input_tokens/output_tokens. xAI's docs also show the older
+    # prompt_tokens/completion_tokens, so accept either.
     used = usage.model_dump()
-    tokens_in = used.get("input_tokens", used.get("prompt_tokens"))
-    tokens_out = used.get("output_tokens", used.get("completion_tokens"))
+    tokens_in = first_number(used, "input_tokens", "prompt_tokens")
+    tokens_out = first_number(used, "output_tokens", "completion_tokens")
     if tokens_in is None or tokens_out is None:
         raise RuntimeError(f"Couldn't read token counts from the provider's usage report: {used}")
-    rates = MODELS[model]["long" if tokens_in >= LONG_CONTEXT else "short"]
-    price_in, price_out = rates
-    return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+    # If the total is more than input plus output, the gap is output the
+    # report didn't itemize (such as reasoning). Count it as output.
+    total = used.get("total_tokens")
+    if total:
+        tokens_out = max(tokens_out, total - tokens_in)
+
+    price_in, price_out = MODELS[model]["long" if tokens_in >= LONG_CONTEXT else "short"]
+    estimate = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+
+    # xAI also reports what it actually billed, in "ticks": 10 billion per
+    # dollar (docs.x.ai/developers/cost-tracking). Count whichever is higher,
+    # so the budget never counts less than was really spent.
+    ticks = used.get("cost_in_usd_ticks")
+    if ticks is not None:
+        return max(estimate, ticks / 10_000_000_000)
+    return estimate
+
+
+def first_number(used, *names):
+    # The first of these usage fields that the provider actually filled in.
+    return next((used[name] for name in names if used.get(name) is not None), None)
 
 
 def as_text(result):

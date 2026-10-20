@@ -62,7 +62,7 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    If it worked, you'll see `uv` and a version number. If you see `command not found`, you're still in the old window. Open a new one.
 3. **Get the code.** The repo is private, so use GitHub Desktop. Install it from [desktop.github.com](https://desktop.github.com), sign in with your GitHub account, then File → Clone Repository → `JCambras/agentcity`. By default it lands in Documents → GitHub → agentcity.
 4. **Set up an API account for at least one brain:** Anthropic Console, OpenAI Platform, or xAI. Each needs billing turned on. A Claude Pro, ChatGPT Plus or X Premium subscription is **not** an API account. With only a subscription, your key will fail.
-5. **Set a monthly spend limit** on each provider's website. The loop aims to stop a run at $2, but it can overshoot: it checks between model calls, and it only counts what the adapter reports. The provider's limit is your real safety net.
+5. **Set a monthly spend limit** on each provider's website. The loop aims to stop a run at $2. It stops before any call it expects to go over, but that's a forecast, so a run can still overshoot a little. The provider's limit is your real safety net.
 6. **Install and check.** In Terminal, go to the folder and install:
    ```
    cd ~/Documents/GitHub/agentcity
@@ -87,9 +87,10 @@ Every run ends one of three ways.
 | Message | What it means | What to do |
 |---|---|---|
 | `Tools not available: [...]` | The agent lists a tool the harness doesn't have | It's a bug. Give it to your coding agent. |
-| `Time budget exhausted.` `Cost budget exhausted.` `Maximum steps reached.` | The run hit a limit | Narrow the task, or have your coding agent raise the limit |
+| `Time budget exhausted.` `Cost budget exhausted.` `Cost budget nearly exhausted: ...` `Maximum steps reached.` | The run hit a limit, or the next call would have pushed it over | Narrow the task, or raise the limit in `harness/config.py` |
 | `Model call failed: ...` | The AI company's API refused the call or broke | Check the key, the billing, and the model name |
 | `Unexpected model response: ...` | The adapter got a reply it didn't understand | It's a bug. Give it to your coding agent. |
+| `The model adapter didn't report the call's cost.` | The adapter forgot the price tag, so the run stopped before it could overspend | It's a bug. Give it to your coding agent. |
 | `Blocked: <tool>.` | The agent tried something it isn't allowed to do | The rules worked. Read what it tried. |
 
 ## Where things live
@@ -101,6 +102,7 @@ Every run ends one of three ways.
 | `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
 | `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
+| `harness/config.py` | The run limits: rounds, seconds, dollars | Yes. This is where you raise or lower a limit. |
 | `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
 | `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
 | `pyproject.toml`, `uv.lock` | The project's library list, and the exact versions installed | Leave them to uv |

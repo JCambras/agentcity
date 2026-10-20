@@ -10,3 +10,6 @@ agents/*/memory/
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Mac Finder clutter.
+.DS_Store

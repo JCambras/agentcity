@@ -21,19 +21,21 @@ def fake_server(*replies):
 
     def handle(request):
         requests.append(json.loads(request.content))
+        requests[-1]["_timeout"] = request.extensions["timeout"]["read"]
         return httpx2.Response(200, json=queue.pop(0))
 
     client = OpenAI(api_key="fake", http_client=httpx2.Client(transport=httpx2.MockTransport(handle)))
     return client, requests
 
 
-def api_reply(output, input_tokens=1000, output_tokens=200, status="completed", error=None):
+def api_reply(output, input_tokens=1000, output_tokens=200, status="completed", error=None,
+              **usage_extra):
     # The outer shape of a Responses API reply.
+    usage = {"input_tokens": input_tokens, "output_tokens": output_tokens,
+             "total_tokens": input_tokens + output_tokens, **usage_extra}
     return {"id": "resp_1", "object": "response", "created_at": 0, "model": "gpt-6.1-sol",
             "status": status, "error": error, "output": output, "parallel_tool_calls": True,
-            "tool_choice": "auto", "tools": [],
-            "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens,
-                      "total_tokens": input_tokens + output_tokens}}
+            "tool_choice": "auto", "tools": [], "usage": usage}
 
 
 def text(words):
@@ -81,6 +83,13 @@ def test_every_request_is_stateless_and_capped():
     assert sent["store"] is False
     assert sent["include"] == ["reasoning.encrypted_content"]
     assert sent["max_output_tokens"] == 16_000
+
+
+def test_every_try_fits_inside_the_time_left():
+    # The run has 350 seconds. The first try and two retries share them.
+    client, requests = fake_server(api_reply([text("ok")]))
+    run(client)
+    assert 115 < requests[0]["_timeout"] <= 350 / 3
 
 
 def test_tool_call_round_trip():
@@ -147,6 +156,19 @@ def test_any_unfinished_reply_stops_cleanly(status):
     assert f"didn't complete ({status})" in ticket["text"]
 
 
+def test_cut_off_reply_still_counts_what_it_cost():
+    # gpt-6.1-sol: 1,000 in at $2.50/M + 200 out at $10/M = $0.0045, billed
+    # even though the reply was unusable.
+    client, _ = fake_server(api_reply([text("Jane D")], status="incomplete"))
+    ticket = run(client)
+    assert ticket["status"] == "stopped" and ticket["cost"] == pytest.approx(0.0045)
+
+
+def test_garbled_reply_still_counts_what_it_cost():
+    client, _ = fake_server(api_reply([function_call("search", "{not json")]))
+    assert run(client)["cost"] == pytest.approx(0.0045)
+
+
 def test_missing_usage_stops_instead_of_counting_zero():
     reply = api_reply([text("free lunch")])
     reply["usage"] = None
@@ -176,6 +198,28 @@ def test_grok_prices():
     # grok-4.7: 1,000 in at $2/M + 200 out at $6/M = $0.0032.
     client, _ = fake_server(api_reply([text("done")]))
     assert run(client, model="grok-4.7")["cost"] == pytest.approx(0.0032)
+
+
+def test_grok_billed_cost_wins_when_higher():
+    # Estimate: $0.0032. xAI says it billed 100,000,000 ticks = $0.01.
+    client, _ = fake_server(api_reply([text("done")], cost_in_usd_ticks=100_000_000))
+    assert run(client, model="grok-4.7")["cost"] == pytest.approx(0.01)
+
+
+def test_estimate_wins_when_billed_cost_is_lower():
+    # xAI says 1,000,000 ticks = $0.0001, under our $0.0032 estimate.
+    client, _ = fake_server(api_reply([text("done")], cost_in_usd_ticks=1_000_000))
+    assert run(client, model="grok-4.7")["cost"] == pytest.approx(0.0032)
+
+
+def test_output_hidden_in_the_total_is_counted():
+    # The total says 5,000 but input + output only add up to 1,200. The
+    # missing 3,800 (say, reasoning) is counted as output:
+    # 1,000 in at $2.50/M + 4,000 out at $10/M = $0.0425.
+    reply = api_reply([text("done")])
+    reply["usage"]["total_tokens"] = 5_000
+    client, _ = fake_server(reply)
+    assert run(client)["cost"] == pytest.approx(0.0425)
 
 
 def test_cost_cap_actually_stops_a_run():
@@ -211,4 +255,4 @@ def test_model_picks_its_own_provider_and_key(monkeypatch):
 def test_second_system_message_is_refused():
     brain = OpenAIFormat("gpt-6.1-sol", client=object())
     with pytest.raises(ValueError, match="More than one system message"):
-        brain.reply([{"role": "system", "content": "a"}, {"role": "system", "content": "b"}], {})
+        brain.reply([{"role": "system", "content": "a"}, {"role": "system", "content": "b"}], {}, 100)

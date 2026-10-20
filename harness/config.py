@@ -1,0 +1,12 @@
+# AGENTCITY — RUN LIMITS
+#
+# The numbers behind the Limits section of AGENTS.md. The loop reads them
+# from here, so this is the one place to change them.
+#
+# Restaurant analogy: the owner's rules for a single service. How many
+# rounds, how long, and how much the ingredients may cost.
+
+MAX_STEPS = 25      # rounds of "ask the model, run the tools it wants"
+MAX_SECONDS = 350   # wall-clock time for the whole run
+MAX_COST = 2.00     # dollars, as counted by the model adapter
+MAX_RETRIES = 2     # retries for a failed model call (rate limit, outage)
