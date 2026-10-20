@@ -13,10 +13,11 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 *Last updated: 2026-10-20.* If a command fails, check this list first. The thing you tried may not be built yet.
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
-- [ ] Model adapters (Claude, OpenAI, Grok)
-- [ ] Install command (`uv sync`)
+- [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
+- [ ] Claude adapter
+- [x] Install command (`uv sync`) (worked in a coding agent's workspace, not yet on your Mac)
 - [ ] Adding your API keys (a `.env` file)
-- [ ] Free setup check (`uv run pytest`)
+- [x] Free setup check (`uv run pytest`)
 - [ ] Researcher agent
 - [ ] Run command (`uv run python -m harness run researcher "..."`)
 
@@ -62,6 +63,18 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
 3. **Get the code.** The repo is private, so use GitHub Desktop. Install it from [desktop.github.com](https://desktop.github.com), sign in with your GitHub account, then File → Clone Repository → `JCambras/agentcity`. By default it lands in Documents → GitHub → agentcity.
 4. **Set up an API account for at least one brain:** Anthropic Console, OpenAI Platform, or xAI. Each needs billing turned on. A Claude Pro, ChatGPT Plus or X Premium subscription is **not** an API account. With only a subscription, your key will fail.
 5. **Set a monthly spend limit** on each provider's website. The loop aims to stop a run at $2, but it can overshoot: it checks between model calls, and it only counts what the adapter reports. The provider's limit is your real safety net.
+6. **Install and check.** In Terminal, go to the folder and install:
+   ```
+   cd ~/Documents/GitHub/agentcity
+   ```
+   ```
+   uv sync
+   ```
+   The first time, uv downloads Python and a few libraries. Then run the free check, which uses no API keys and costs nothing:
+   ```
+   uv run pytest
+   ```
+   It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
 ## How a run ends
 
@@ -88,6 +101,9 @@ Every run ends one of three ways.
 | `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
 | `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
+| `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
+| `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
+| `pyproject.toml`, `uv.lock` | The project's library list, and the exact versions installed | Leave them to uv |
 
 `agents/`, `runs/` and `briefs/` will appear as the researcher gets built, and you'll create `.env` yourself when it's time for keys. This table grows as they do.
 

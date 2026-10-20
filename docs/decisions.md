@@ -11,3 +11,5 @@ What we decided and why, newest at the bottom.
 - 2026-10-19 — Run logs and private memory stay out of version control by default.
 - 2026-10-19 — Bring in open-source tooling instead of writing our own, except the loop. Ask Jon before anything copyleft, because Agentcity may be sold.
 - 2026-10-19 — A coordinator agent picks the team for each task, like First Mate. Jon sees outcomes, not every plan and handoff. Hindsight — would a different team have done better? — feeds future choices.
+- 2026-10-20 — OpenAI and Grok are reached through OpenAI's Responses API, not Chat Completions: OpenAI's newest models need it for tool calls, and xAI calls Chat Completions deprecated.
+- 2026-10-20 — An adapter refuses any model with no price on file and stops a run when the provider doesn't report usage, so the cost cap can't be silently switched off.

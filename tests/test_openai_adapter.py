@@ -1,0 +1,145 @@
+# Tests for the OpenAI-format adapter, run through the real loop.
+#
+# Nothing here touches the internet or costs money. A fake server stands in
+# for OpenAI: it answers with replies shaped like the real API's, and records
+# every request so we can check what the adapter sent.
+
+import json
+
+import httpx2
+import pytest
+from openai import OpenAI
+
+from harness.adapters.openai_format import OpenAIFormat
+from harness.loop import run_agent
+
+
+def fake_server(*replies):
+    # Returns (client, requests): a real OpenAI client wired to a fake server
+    # that hands out `replies` in order, and the list of requests it received.
+    requests, queue = [], list(replies)
+
+    def handle(request):
+        requests.append(json.loads(request.content))
+        return httpx2.Response(200, json=queue.pop(0))
+
+    client = OpenAI(api_key="fake", http_client=httpx2.Client(transport=httpx2.MockTransport(handle)))
+    return client, requests
+
+
+def api_reply(output, input_tokens=1000, output_tokens=200, status="completed"):
+    # The outer shape of a Responses API reply.
+    return {"id": "resp_1", "object": "response", "created_at": 0, "model": "gpt-6.1-sol",
+            "status": status, "output": output, "parallel_tool_calls": True,
+            "tool_choice": "auto", "tools": [],
+            "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens,
+                      "total_tokens": input_tokens + output_tokens}}
+
+
+def text(words):
+    return {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+            "content": [{"type": "output_text", "text": words, "annotations": []}]}
+
+
+def function_call(name, arguments, call_id="call_1"):
+    return {"type": "function_call", "id": "fc_1", "call_id": call_id,
+            "name": name, "arguments": arguments, "status": "completed"}
+
+
+AGENT = {"instructions": "You are a researcher.",
+         "tools": {"search": {"purpose": "Search the web.", "ask_first": False,
+                              "parameters": {"type": "object",
+                                             "properties": {"query": {"type": "string"}},
+                                             "required": ["query"]}}}}
+TOOLS = {"search": lambda query: [{"title": "Acme", "url": "https://acme.example"}]}
+
+
+def run(client, tools=TOOLS):
+    model = OpenAIFormat("openai", "gpt-6.1-sol", client=client)
+    return run_agent("Who runs Acme?", AGENT, model, tools, request_approval=lambda *a: True)
+
+
+def test_full_round_trip_search_then_answer():
+    client, requests = fake_server(
+        api_reply([function_call("search", '{"query": "Acme CEO"}')]),
+        api_reply([text("Jane Doe runs Acme.")]))
+
+    ticket = run(client)
+
+    assert ticket["status"] == "done"
+    assert ticket["text"] == "Jane Doe runs Acme."
+
+    first, second = requests
+    # Standing orders go in the provider's "instructions" slot, not the conversation.
+    assert first["instructions"] == "You are a researcher."
+    assert first["input"] == [{"role": "user", "content": "Who runs Acme?"}]
+    assert first["tools"][0]["name"] == "search"
+    assert first["tools"][0]["parameters"]["required"] == ["query"]
+    # The second request replays the model's tool call, then our result,
+    # linked by the same call_id.
+    replayed, result = second["input"][1], second["input"][2]
+    assert replayed["type"] == "function_call" and replayed["call_id"] == "call_1"
+    assert result == {"type": "function_call_output", "call_id": "call_1",
+                      "output": '[{"title": "Acme", "url": "https://acme.example"}]'}
+
+
+def test_cost_is_always_counted():
+    # 1,000 tokens in at $2/M + 200 out at $10/M = $0.004 per call, two calls.
+    client, _ = fake_server(api_reply([function_call("search", '{"query": "x"}')]),
+                            api_reply([text("done")]))
+    assert run(client)["cost"] == pytest.approx(0.008)
+
+
+def test_cost_cap_actually_stops_a_run():
+    # The bug this adapter exists to prevent: if cost went unreported, this
+    # run would keep going. One call costing $10.20 must trip the $2 cap.
+    client, requests = fake_server(
+        api_reply([function_call("search", '{"query": "x"}')], input_tokens=1_000_000, output_tokens=1_000_000),
+        api_reply([text("should never get here")]))
+    ticket = run(client)
+    assert ticket["status"] == "stopped" and ticket["text"] == "Cost budget exhausted."
+    assert len(requests) == 1
+
+
+def test_missing_usage_stops_instead_of_counting_zero():
+    reply = api_reply([text("free lunch")])
+    reply["usage"] = None
+    client, _ = fake_server(reply)
+    ticket = run(client)
+    assert ticket["status"] == "stopped"
+    assert "usage" in ticket["text"]
+
+
+def test_garbled_arguments_stop_cleanly():
+    client, _ = fake_server(api_reply([function_call("search", "{not json")]))
+    ticket = run(client)
+    assert ticket["status"] == "stopped"
+    assert "garbled arguments" in ticket["text"]
+
+
+def test_cut_off_reply_stops_cleanly():
+    client, _ = fake_server(api_reply([text("Jane D")], status="incomplete"))
+    ticket = run(client)
+    assert ticket["status"] == "stopped"
+    assert "cut off" in ticket["text"]
+
+
+def test_failing_tool_goes_back_to_the_model():
+    def broken_search(query):
+        raise TimeoutError("search service down")
+    client, requests = fake_server(api_reply([function_call("search", '{"query": "x"}')]),
+                                   api_reply([text("Search is down; I couldn't check.")]))
+    ticket = run(client, tools={"search": broken_search})
+    assert ticket["status"] == "done"
+    assert "search service down" in requests[1]["input"][2]["output"]
+
+
+def test_unpriced_model_is_refused_before_any_call():
+    with pytest.raises(ValueError, match="No price on file"):
+        OpenAIFormat("openai", "gpt-imaginary", client=object())
+
+
+def test_missing_key_gives_a_plain_message(monkeypatch):
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="XAI_API_KEY isn't set"):
+        OpenAIFormat("grok", "grok-4.7")

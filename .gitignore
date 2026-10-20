@@ -1,0 +1,12 @@
+# Secrets. Never commit.
+.env
+
+# Run logs, outputs and agent memory: private by default (see AGENTS.md).
+runs/
+briefs/
+agents/*/memory/
+
+# Python's own scratch files.
+.venv/
+__pycache__/
+.pytest_cache/
