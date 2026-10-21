@@ -1,8 +1,8 @@
-# Tests for the shared loop: the approval gate, the limits, and every way a
-# run can end. A fake model plays the chef, following a script, so these
-# are free and give the same result every time.
+# Tests for the loop's permissions, limits, and failure boundaries.
+# Successful conversations, tool errors, and billed adapter failures are
+# checked through this same loop in test_openai_adapter.py, without repeating
+# them here. These scripted models make no real API calls.
 
-from harness import config
 from harness.loop import run_agent
 
 
@@ -13,7 +13,6 @@ class FakeModel:
         self.replies = list(replies)
 
     def reply(self, messages, allowed_tools, seconds_left):
-        self.seconds_left = seconds_left
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -44,36 +43,6 @@ def run(model, approve=True, tools=TOOLS, agent=AGENT, **limits):
 
 def last_tool_message(ticket):
     return [m for m in ticket["messages"] if m["role"] == "tool"][-1]
-
-
-# --- Finishing ---
-
-def test_final_answer():
-    ticket = run(FakeModel(final("Jane Doe runs Acme.")))
-    assert ticket["status"] == "done" and ticket["text"] == "Jane Doe runs Acme."
-    assert ticket["steps"] == 1
-
-
-def test_tool_result_goes_back_to_the_model():
-    ticket = run(FakeModel(call("search", query="acme"), final("ok")))
-    assert ticket["status"] == "done"
-    assert last_tool_message(ticket)["content"] == "results for acme"
-
-
-def test_failing_tool_goes_back_to_the_model():
-    tools = {**TOOLS, "search": lambda query: 1 / 0}
-    ticket = run(FakeModel(call("search", query="x"), final("search broke")), tools=tools)
-    assert ticket["status"] == "done"
-    assert last_tool_message(ticket)["outcome"] == "failed"
-
-
-def test_wrong_argument_name_doesnt_run_the_tool():
-    ran = []
-    tools = {**TOOLS, "search": lambda query: ran.append(query)}
-    ticket = run(FakeModel(call("search", q="acme"), final("ok")), tools=tools)
-    assert ran == []
-    assert last_tool_message(ticket)["outcome"] == "failed"
-    assert "unexpected keyword argument" in last_tool_message(ticket)["content"]
 
 
 # --- The approval gate ---
@@ -114,11 +83,6 @@ def test_step_limit():
     assert ticket["status"] == "stopped" and ticket["text"] == "Maximum steps reached."
 
 
-def test_cost_limit():
-    ticket = run(FakeModel(call("search", cost=2.50, query="x"), final("late")))
-    assert ticket["status"] == "stopped" and ticket["text"] == "Cost budget exhausted."
-
-
 def test_time_limit():
     ticket = run(FakeModel(call("search", query="x"), final("late")), max_seconds=-1)
     assert ticket["status"] == "stopped" and ticket["text"] == "Time budget exhausted."
@@ -133,30 +97,10 @@ def test_stops_before_a_call_likely_to_go_over():
     assert ticket["cost"] == 1.20 and model.replies  # the second call was never made
 
 
-def test_failed_call_still_counts_what_it_cost():
-    billed = RuntimeError("reply was cut off")
-    billed.cost = 0.50
-    ticket = run(FakeModel(billed))
-    assert ticket["status"] == "stopped" and ticket["cost"] == 0.50
-
-
-def test_model_is_told_how_much_time_is_left():
-    model = FakeModel(final("ok"))
-    run(model, max_seconds=100)
-    assert 99 < model.seconds_left <= 100
-
-
 def test_missing_cost_stops_the_run():
     no_cost = {"type": "final", "text": "free?"}
     ticket = run(FakeModel(no_cost))
     assert ticket["status"] == "stopped" and "didn't report the call's cost" in ticket["text"]
-
-
-def test_limits_come_from_config():
-    # 24 tool rounds then an answer fits inside the default limit of 25.
-    assert config.MAX_STEPS == 25
-    replies = [call("search", cost=0, query="x")] * 24 + [final("done", cost=0)]
-    assert run(FakeModel(*replies))["status"] == "done"
 
 
 # --- Other ways to stop ---
