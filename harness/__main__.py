@@ -12,7 +12,7 @@
 # Steps:
 #   1. Read your API keys from the .env file.
 #   2. Load the agent's folder: the house rules (agents/_shared.md), its own
-#      job (instructions.md) and its badge (tools.yaml).
+#      job (instructions.md) and its badge (tools.yaml). Add today's date.
 #   3. Pick the translator for the model you chose.
 #   4. Run the loop, asking you yes/no in Terminal whenever the agent wants a
 #      tool marked ask_first.
@@ -22,7 +22,7 @@
 import argparse
 import json
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
@@ -71,7 +71,12 @@ def load_agent(name, root=ROOT):
             settings["parameters"] = TOOLS[entry["name"]]["parameters"]
         tools[entry["name"]] = settings
 
-    return {"instructions": rules + "\n\n" + job, "tools": tools}
+    # Models don't know what day it is. Without this, an agent can't tell a
+    # current source from a stale one.
+    today = date.today()
+    today_line = f"Today is {today:%A}, {today:%B} {today.day}, {today.year}."
+
+    return {"instructions": rules + "\n\n" + job + "\n\n" + today_line, "tools": tools}
 
 
 def pick_model(model_id):

@@ -25,3 +25,6 @@ What we decided and why, newest at the bottom.
 - 2026-10-21 — Default model is Claude Sonnet 5.5 (`harness/config.py`); `--model` picks another for any run.
 - 2026-10-21 — Last call: on the last round a budget allows (rounds, money or time, judged by the previous round), the loop tells the agent so it answers with what it has. Tools it asks for after that are skipped, since nothing could use the results. Agents can't see the meters, so without this a limit cut them off with no final answer.
 - 2026-10-21 — The strict "cite every claim from a source you read this run" rule belongs in the researcher's own instructions, not the house rules: agents that draft or build would trip over it.
+- 2026-10-21 — Every agent is told today's date in its instructions: models don't know it, and a researcher can't judge how current a source is without it.
+- 2026-10-21 — An agent must report every page that tries to give it orders, naming the page, not only "if it matters": a source that tries to steer the agent can't be trusted on anything else, and reporting is the only way to see the defense working.
+- 2026-10-21 — Tool retries are a house rule for now (don't repeat a failing call unchanged), not code; AGENTS.md's retry limit is for failed model calls. Enforce in code if a live run shows an agent stuck retrying.

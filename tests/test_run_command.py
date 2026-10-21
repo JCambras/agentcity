@@ -3,6 +3,7 @@
 # these are free and need no keys.
 
 import json
+from datetime import date
 
 from harness.__main__ import ask_owner, load_agent, main, run
 
@@ -42,6 +43,8 @@ def test_a_run_from_agent_folder_to_receipt(tmp_path):
 
     instructions, badge = model.seen[0]
     assert instructions.index("HOUSE RULES") < instructions.index("SCOUT'S JOB")
+    today = date.today()   # the model can't judge how current a source is without this
+    assert f"Today is {today:%A}, {today:%B} {today.day}, {today.year}." in instructions
     assert badge["fetch_page"]["purpose"] == "Read company websites."
     assert badge["fetch_page"]["ask_first"] is True
     assert badge["fetch_page"]["parameters"]["required"] == ["url"]
