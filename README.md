@@ -76,8 +76,9 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
-The suite currently has 23 checks: 11 for the loop's permissions and stopping
-rules, and 12 for the adapter's conversation, failure handling, and cost checks.
+The suite currently has 32 checks: 11 for the loop's permissions and stopping
+rules, 12 for the OpenAI and Grok adapter, and 9 for the Claude adapter. The
+adapter checks cover each one's conversation, failure handling, and costs.
 They use fake model replies and need no API keys. They do not prove a real
 provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to
 justify additions and remove duplication whenever they change tests.
