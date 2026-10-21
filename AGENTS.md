@@ -27,6 +27,7 @@ Not all of this exists yet (README's "What works right now" says what does); set
 - Each run starts clean; only what it writes to files survives.
 - Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Test: `uv run pytest`.
 - Tests check properties, not wording, since phrasing varies run to run. Harness tests (loop, approval gate, limits) use a fake model. Real-model tests are marked `live`: `uv run pytest -m live`.
+- Before adding, changing, or reviewing tests, read [tests/AGENTS.md](tests/AGENTS.md): every test must earn its place.
 - Code style: plain-English comments that simply explain why, so Jon can follow. Readable beats short.
 - Secrets live in `.env` (gitignored), never in code, output, or logs; `.env.example` lists every key with a fake value.
 - Each run logs to `runs/<timestamp>-<agent>/`. `runs/`, `briefs/`, and `agents/*/memory/` are gitignored: in the repo doesn't mean safe to commit. Commit one only on purpose.

@@ -15,3 +15,4 @@ What we decided and why, newest at the bottom.
 - 2026-10-20 — An adapter refuses any model with no price on file and stops a run when the provider doesn't report usage, so the cost cap can't be silently switched off.
 - 2026-10-20 — Model requests are stateless (`store: false`): we keep the conversation ourselves, so OpenAI and xAI don't need to keep a copy.
 - 2026-10-20 — The loop owns time and money: it stops before a call the last call's cost says would go over budget, gives the adapter a hard deadline that covers retries, and counts what failed calls were billed.
+- 2026-10-21 — Trim the main-branch suite from 45 cases to 23 by consolidating shared scenarios and removing low-value edge checks; shared coding rules stay in root AGENTS.md, with Jon's test-review policy in tests/AGENTS.md so future additions must justify their value without an arbitrary quota.

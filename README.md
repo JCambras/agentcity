@@ -10,7 +10,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 ## What works right now
 
-*Last updated: 2026-10-20.* If a command fails, check this list first. The thing you tried may not be built yet.
+*Last updated: 2026-10-21.* If a command fails, check this list first. The thing you tried may not be built yet.
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
@@ -76,6 +76,12 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
+The suite currently has 23 checks: 11 for the loop's permissions and stopping
+rules, and 12 for the adapter's conversation, failure handling, and cost checks.
+They use fake model replies and need no API keys. They do not prove a real
+provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to
+justify additions and remove duplication whenever they change tests.
+
 ## How a run ends
 
 Every run ends one of three ways.
@@ -105,6 +111,7 @@ Every run ends one of three ways.
 | `harness/config.py` | The run limits: rounds, seconds, dollars | Yes. This is where you raise or lower a limit. |
 | `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
 | `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
+| `tests/AGENTS.md` | Rules for deciding which tests earn their place | Yes. Coding agents read it before changing tests. |
 | `pyproject.toml`, `uv.lock` | The project's library list, and the exact versions installed | Leave them to uv |
 
 `agents/`, `runs/` and `briefs/` will appear as the researcher gets built, and you'll create `.env` yourself when it's time for keys. This table grows as they do.
