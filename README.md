@@ -14,7 +14,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
-- [ ] Claude adapter
+- [x] Claude adapter, [harness/adapters/claude_format.py](harness/adapters/claude_format.py) (tested against a fake server only, no real model yet)
 - [x] Install command (`uv sync`) (worked in a coding agent's workspace, not yet on your Mac)
 - [ ] Adding your API keys (a `.env` file)
 - [x] Free setup check (`uv run pytest`)
