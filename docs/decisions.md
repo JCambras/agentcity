@@ -23,3 +23,5 @@ What we decided and why, newest at the bottom.
 - 2026-10-21 — The run command saves the agent's final answer to `briefs/` and the full record to `runs/`, so an agent needs no write-files tool (or folder permissions) just to deliver its work.
 - 2026-10-21 — At the approval prompt, anything but a clear "y" or "yes" is a no, including pressing Enter or nobody being at the keyboard.
 - 2026-10-21 — Default model is Claude Sonnet 5.5 (`harness/config.py`); `--model` picks another for any run.
+- 2026-10-21 — Last call: on the last round a budget allows (rounds, money or time, judged by the previous round), the loop tells the agent so it answers with what it has. Tools it asks for after that are skipped, since nothing could use the results. Agents can't see the meters, so without this a limit cut them off with no final answer.
+- 2026-10-21 — The strict "cite every claim from a source you read this run" rule belongs in the researcher's own instructions, not the house rules: agents that draft or build would trip over it.
