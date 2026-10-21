@@ -76,10 +76,12 @@ def test_plain_answer():
     assert requests[0]["messages"] == [{"role": "user", "content": "Who runs Acme?"}]
 
 
-def test_every_request_is_capped():
+def test_every_request_is_capped_and_cached():
     client, requests = fake_server(api_reply([text("ok")]))
     run(client)
     assert requests[0]["max_tokens"] == 16_000
+    # Automatic caching: one switch on the request, 5-minute lifetime.
+    assert requests[0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_every_try_fits_inside_the_time_left():
@@ -217,12 +219,42 @@ def test_cost_is_always_counted():
     assert run(client)["cost"] == pytest.approx(0.008)
 
 
-def test_cache_tokens_are_priced_high():
-    # 1,000 in + 1,000 cache reads at $2/M, 1,000 cache writes at 2 x $2/M,
-    # 200 out at $10/M = $0.004 + $0.004 + $0.002 = $0.01.
-    client, _ = fake_server(api_reply([text("done")], cache_read_input_tokens=1_000,
-                                      cache_creation_input_tokens=1_000))
-    assert run(client)["cost"] == pytest.approx(0.01)
+@pytest.mark.parametrize("model, expected", [
+    # 100,000 cache reads, nothing else, at each model's discount:
+    ("claude-fable-5-1", 0.025),   # $10/M x 0.025
+    ("claude-opus-5-5", 0.02),     # $4/M x 0.05
+    ("claude-sonnet-5-5", 0.01),   # $2/M x 0.05
+    ("claude-haiku-5-5", 0.001),   # $0.10/M x 0.1
+])
+def test_cache_reads_get_each_models_discount(model, expected):
+    client, _ = fake_server(api_reply([text("done")], input_tokens=0, output_tokens=0,
+                                      cache_read_input_tokens=100_000))
+    assert run(client, model=model)["cost"] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("breakdown, expected", [
+    # 1,000 cache writes on Sonnet ($2/M), nothing else:
+    ({"ephemeral_5m_input_tokens": 1_000, "ephemeral_1h_input_tokens": 0}, 0.0025),  # x 1.25
+    ({"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 1_000}, 0.004),   # x 2
+    (None, 0.004),  # no breakdown: assume the dearer kind
+])
+def test_cache_writes_are_priced_by_lifetime(breakdown, expected):
+    client, _ = fake_server(api_reply([text("done")], input_tokens=0, output_tokens=0,
+                                      cache_creation_input_tokens=1_000, cache_creation=breakdown))
+    assert run(client)["cost"] == pytest.approx(expected)
+
+
+def test_caching_makes_a_long_conversation_cheaper():
+    # The same 50,000-token prompt, first uncached, then mostly read from
+    # the cache (49,000 read + 1,000 new): Sonnet, 200 tokens out each.
+    # Uncached: 50,000 x $2/M + 200 x $10/M = $0.102.
+    # Cached:   1,000 x $2/M + 49,000 x $0.10/M + $0.002 = $0.0089.
+    client, _ = fake_server(api_reply([text("done")], input_tokens=50_000))
+    uncached = run(client)["cost"]
+    client, _ = fake_server(api_reply([text("done")], input_tokens=1_000,
+                                      cache_read_input_tokens=49_000))
+    cached = run(client)["cost"]
+    assert uncached == pytest.approx(0.102) and cached == pytest.approx(0.0089)
 
 
 def test_haiku_short_and_long_prompts():
@@ -235,11 +267,11 @@ def test_haiku_short_and_long_prompts():
 
 
 def test_cached_input_counts_toward_the_long_prompt_rate():
-    # 50,000 in + 60,000 cache reads = 110,000, over the line:
-    # 110,000 at $0.50/M + 0 out = $0.055.
+    # 50,000 in + 60,000 cache reads = 110,000, over the line, so long rates:
+    # 50,000 x $0.50/M + 60,000 x $0.05/M (the 0.1x read discount) = $0.028.
     client, _ = fake_server(api_reply([text("done")], input_tokens=50_000, output_tokens=0,
                                       cache_read_input_tokens=60_000))
-    assert run(client, model="claude-haiku-5-5")["cost"] == pytest.approx(0.055)
+    assert run(client, model="claude-haiku-5-5")["cost"] == pytest.approx(0.028)
 
 
 def test_cost_cap_actually_stops_a_run():

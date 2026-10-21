@@ -45,27 +45,31 @@ from harness import config
 # Source, checked 2026-10-21: platform.claude.com/docs/en/about-claude/pricing
 # (standard tier). Model IDs from platform.claude.com/docs/en/about-claude/models/overview.
 #
-# Like the OpenAI adapter, these lean high on purpose, so the budget stops a
-# run early rather than late:
-#   - We don't turn on prompt caching. If cache writes show up anyway, they're
-#     priced at 2x input, the highest cache-write rate. Cache reads are
-#     priced as ordinary input; the discount is ignored.
+# Prompt caching is on (see reply()), so most of each prompt is a cache
+# read. Reads are priced at their real discount ("cache_read", a fraction of
+# the input price). Counting them at full price would make the budget see
+# about five times what we actually spend, and stop runs early for nothing.
+# Everything else leans high, like the OpenAI adapter:
+#   - Cache writes are priced by lifetime, from the usage report: 1.25x input
+#     for 5-minute entries, 2x for 1-hour ones. Any write the report doesn't
+#     label as 5-minute is priced at 2x.
 #   - Haiku is the only model with a long-prompt rate. Above LONG_PROMPT
 #     tokens of input (cache included), every token in that call is priced long.
 #
 # A model that isn't listed here is refused before any money is spent, so
 # the cost cap can never be quietly switched off by a missing price.
 MODELS = {
-    "claude-fable-5-1":  {"short": (10.00, 50.00)},
-    "claude-opus-5-5":   {"short": (4.00, 20.00)},
-    "claude-sonnet-5-5": {"short": (2.00, 10.00)},
-    "claude-haiku-5-5":  {"short": (0.10, 0.50), "long": (0.50, 2.50)},
+    "claude-fable-5-1":  {"short": (10.00, 50.00), "cache_read": 0.025},
+    "claude-opus-5-5":   {"short": (4.00, 20.00), "cache_read": 0.05},
+    "claude-sonnet-5-5": {"short": (2.00, 10.00), "cache_read": 0.05},
+    "claude-haiku-5-5":  {"short": (0.10, 0.50), "long": (0.50, 2.50), "cache_read": 0.10},
 }
 
 LONG_PROMPT = 100_000
 
-# Cache writes cost up to 2x the input price (the one-hour kind).
-CACHE_WRITE_MULTIPLIER = 2
+# What a cache write costs, as a multiple of the input price.
+CACHE_WRITE_5_MINUTES = 1.25
+CACHE_WRITE_1_HOUR = 2
 
 
 class ClaudeFormat:
@@ -97,6 +101,14 @@ class ClaudeFormat:
             "model": self.model,
             "max_tokens": self.max_tokens,
             "messages": conversation,
+            # Every round re-sends the whole conversation, and most of it is
+            # what Claude read last round. Caching lets Claude reuse that at a
+            # fraction of the price, so each round pays full-ish price only
+            # for what's new: about 80% off a typical research run.
+            # "Automatic" caching moves the bookmark forward on its own as the
+            # conversation grows. The default 5-minute lifetime is plenty: a
+            # run is capped at 350 seconds, and each use resets the clock.
+            "cache_control": {"type": "ephemeral"},
         }
         # Each request carries the whole conversation; Anthropic doesn't keep
         # a copy for us to pick up later, so there's no "store" switch to turn off.
@@ -211,17 +223,25 @@ def cost_of(model, usage):
     tokens_in, tokens_out = used.get("input_tokens"), used.get("output_tokens")
     if tokens_in is None or tokens_out is None:
         raise RuntimeError(f"Couldn't read token counts from the provider's usage report: {used}")
-    # Claude reports cached input separately from input_tokens.
-    cache_written = used.get("cache_creation_input_tokens") or 0
+    # Claude reports the prompt in three parts that add up to the whole:
+    # read from the cache, written to it, and neither (input_tokens).
     cache_read = used.get("cache_read_input_tokens") or 0
+    cache_written = used.get("cache_creation_input_tokens") or 0
+    # The breakdown says how many writes were 5-minute entries. Price those
+    # at 1.25x and everything else written at 2x, so a missing breakdown
+    # can only make the count higher, never lower.
+    written_5m = (used.get("cache_creation") or {}).get("ephemeral_5m_input_tokens") or 0
+    written_other = max(0, cache_written - written_5m)
 
     # Haiku's long-prompt rate is decided by the whole prompt, cache included.
-    prompt = tokens_in + cache_written + cache_read
+    prompt = tokens_in + cache_read + cache_written
     prices = MODELS[model]
     price_in, price_out = prices["long" if "long" in prices and prompt > LONG_PROMPT else "short"]
 
-    dollars = ((tokens_in + cache_read) * price_in
-               + cache_written * price_in * CACHE_WRITE_MULTIPLIER
+    dollars = (tokens_in * price_in
+               + cache_read * price_in * prices["cache_read"]
+               + written_5m * price_in * CACHE_WRITE_5_MINUTES
+               + written_other * price_in * CACHE_WRITE_1_HOUR
                + tokens_out * price_out)
     return dollars / 1_000_000
 
