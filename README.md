@@ -14,7 +14,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
-- [ ] Claude adapter
+- [x] Claude adapter, [harness/adapters/claude_format.py](harness/adapters/claude_format.py) (tested against a fake server only, no real model yet)
 - [x] Install command (`uv sync`) (worked in a coding agent's workspace, not yet on your Mac)
 - [ ] Adding your API keys (a `.env` file)
 - [x] Free setup check (`uv run pytest`)
@@ -76,8 +76,9 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
-The suite currently has 23 checks: 11 for the loop's permissions and stopping
-rules, and 12 for the adapter's conversation, failure handling, and cost checks.
+The suite currently has 32 checks: 11 for the loop's permissions and stopping
+rules, 12 for the OpenAI and Grok adapter, and 9 for the Claude adapter. The
+adapter checks cover each one's conversation, failure handling, and costs.
 They use fake model replies and need no API keys. They do not prove a real
 provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to
 justify additions and remove duplication whenever they change tests.
