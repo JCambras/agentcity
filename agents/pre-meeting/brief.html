@@ -24,7 +24,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 /* The tinted left column runs down every page. */
 html { background: linear-gradient(to right, var(--tint) var(--side), #fff var(--side)); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { font-family: "Plex Sans", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 9pt; line-height: 1.43; }
+body { font-family: "Plex Sans", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 9pt; line-height: 1.43; overflow-wrap: anywhere; }
 
 header { background: var(--navy); color: #fff; padding: 0.3in 0.5in 0.26in; display: flex; justify-content: space-between; align-items: flex-end; gap: 0.3in; }
 .eyebrow { font: 500 7.6pt "Plex Mono", monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #9FB4D4; }
@@ -36,7 +36,7 @@ h1 { font: 600 25pt/1.05 "Plex Condensed", "Arial Narrow", sans-serif; margin-to
 aside { float: left; width: var(--side); padding: 0.26in 0.24in 0 0.5in; }
 main { margin-left: var(--side); padding: 0.26in 0.5in 0 0.34in; }
 section { margin-bottom: 0.15in; }
-h2 { font: 500 7.4pt "Plex Mono", monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue); padding-bottom: 3pt; border-bottom: 0.75pt solid var(--rule); margin-bottom: 5pt; break-after: avoid; }
+h2 { font: 500 7.4pt "Plex Mono", monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue); padding-bottom: 3pt; border-bottom: 0.75pt solid var(--rule); margin-bottom: 5pt; break-after: avoid; break-inside: avoid; }
 aside h2 { border-color: #C3CFDF; }
 p + p, ul + p, ol + p, p + ul, p + ol { margin-top: 6pt; }
 ul { list-style: none; display: grid; gap: 3.5pt; }
@@ -58,7 +58,7 @@ aside h3 { font: 600 11pt/1.15 "Plex Condensed", sans-serif; margin-bottom: 1.5p
 
 /* The right column */
 section[data-name="in-short"] p { font-size: 10.6pt; line-height: 1.42; }
-main .items { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; }
+main .items { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 9pt; }
 main .item { border: 0.75pt solid var(--rule); border-radius: 3pt; padding: 6.5pt 8pt 7pt; font-size: 8.4pt; line-height: 1.36; break-inside: avoid; }
 main .item p + p { margin-top: 3pt; }
 main .item p:last-child:not(:first-of-type) { color: var(--muted); }
@@ -69,6 +69,8 @@ section[data-name="questions-to-ask"] li { counter-increment: n; padding-left: 1
 section[data-name="questions-to-ask"] li::before { content: counter(n); position: absolute; left: 0; top: -0.5pt; font: 600 12.5pt/1.05 "Plex Condensed", sans-serif; color: var(--blue); }
 section[data-name="what-would-make-this-call-a-success"] { background: var(--navy); color: #fff; border-radius: 3pt; padding: 8.5pt 11pt 9pt; font-size: 9.8pt; line-height: 1.4; break-inside: avoid; }
 section[data-name="what-would-make-this-call-a-success"] h2 { color: #9FB4D4; border-color: #2C4467; }
+/* On navy, the usual blue and grey vanish: quotes, source numbers and "My read" go light. */
+section[data-name="what-would-make-this-call-a-success"] :is(q, sup, .read) { color: #9FB4D4; }
 /* Sources: small, two to a row, kept together on one page. */
 section[data-name="sources"] { font: 400 6.7pt/1.5 "Plex Mono", monospace; color: var(--muted); overflow-wrap: anywhere; break-inside: avoid; }
 section[data-name="sources"] ol { list-style: none; counter-reset: n; columns: 2; column-gap: 14pt; }
