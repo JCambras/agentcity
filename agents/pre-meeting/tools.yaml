@@ -1,4 +1,4 @@
 tools:
   - name: fetch_page
-    purpose: Read the one public page Jon supplied for this call.
+    purpose: Read public pages on the organization's own website for this call.
     ask_first: true
