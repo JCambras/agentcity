@@ -7,7 +7,23 @@
 # This is the kitchen's standard operating procedure.
 # Every chef follows it, regardless of their specialty.
 #
-# Contract with the model adapter. model.reply(messages, allowed_tools, seconds_left)
+# Who says what about a tool. There are two lists, and they answer
+# different questions:
+#   tools          - THE EQUIPMENT. What each tool is, written once, next to
+#                    its code:
+#                      {"search": {"run": <function>,
+#                                  "purpose": "Search the web.",
+#                                  "parameters": <JSON Schema of its arguments>}}
+#                    A tool that takes no arguments still says so:
+#                      "parameters": {"type": "object", "properties": {}}
+#   agent["tools"] - THE BADGE. Which tools this agent may use, and whether
+#                    to ask the owner first:
+#                      {"search": {"ask_first": False}}
+# An agent never re-describes a tool. So the hundredth agent's badge is a
+# short list of names, and a tool's description can't drift between agents.
+#
+# Contract with the model adapter. model.reply(messages, offered_tools, seconds_left)
+# gets the purpose and parameters of the tools on this agent's badge,
 # must finish within seconds_left, retries included, and returns:
 #   {"type": "final", "text": "...", "cost": 0.01}
 #   {"type": "tool", "calls": [{"id": .., "name": .., "arguments": {..}}, ..], "cost": 0.01}
@@ -63,12 +79,28 @@ def run_agent(task, agent, model, tools, request_approval,
                 "messages": messages}
 
     # STEP 2: INSPECT THE KITCHEN BEFORE SERVICE
-    # Every tool on the chef's badge must exist. Check once, up front,
-    # instead of discovering a missing tool halfway through the meal.
+    # Every tool on the chef's badge must exist, and must come with its
+    # manual: what it's for and what arguments it takes. Check once, up
+    # front, instead of discovering a problem halfway through the meal.
+    # A tool with no manual would be shown to the model as taking no
+    # arguments, and the model would call it empty-handed all night.
 
     missing = [name for name in allowed_tools if name not in tools]
     if missing:
         return finish("stopped", f"Tools not available: {missing}")
+    incomplete = [name for name in allowed_tools
+                  if not (isinstance(tools[name], dict)
+                          and callable(tools[name].get("run"))
+                          and tools[name].get("purpose")
+                          and isinstance(tools[name].get("parameters"), dict))]
+    if incomplete:
+        return finish("stopped", f"Tools missing a run function, purpose or parameters: {incomplete}")
+
+    # What the model gets to see: the manual for the tools on this badge,
+    # and nothing about the tools that aren't.
+    offered_tools = {name: {"purpose": tools[name]["purpose"],
+                            "parameters": tools[name]["parameters"]}
+                     for name in allowed_tools}
 
     # STEP 3: START SERVICE
     # Let the agent work, but cap rounds, time and money.
@@ -94,7 +126,7 @@ def run_agent(task, agent, model, tools, request_approval,
         # failed call can still be billed, so count whatever it cost.
 
         try:
-            response = model.reply(messages, allowed_tools, seconds_left)
+            response = model.reply(messages, offered_tools, seconds_left)
         except Exception as error:
             spent += getattr(error, "cost", 0)
             return finish("stopped", f"Model call failed: {error}")
@@ -146,7 +178,7 @@ def run_agent(task, agent, model, tools, request_approval,
 
             elif decision in ("allow", "ask"):
                 try:
-                    outcome, result = "ok", tools[name](**arguments)
+                    outcome, result = "ok", tools[name]["run"](**arguments)
                 except Exception as error:
                     outcome, result = "failed", f"Error: {name} failed: {error}"
 

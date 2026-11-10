@@ -28,12 +28,20 @@ def call(name, cost=0.01, **arguments):
             "calls": [{"id": "c1", "name": name, "arguments": arguments}]}
 
 
+def tool(run, *argument_names):
+    # A tool as the kitchen stocks it: the function, what it's for, and the
+    # arguments it takes. Agents never repeat this; they only list names.
+    return {"run": run, "purpose": "A test tool.",
+            "parameters": {"type": "object",
+                           "properties": {name: {"type": "string"} for name in argument_names}}}
+
+
 AGENT = {"instructions": "You research.",
          "tools": {"search": {"ask_first": False}, "send_email": {"ask_first": True}}}
 SENT = []
-TOOLS = {"search": lambda query: f"results for {query}",
-         "send_email": lambda to: SENT.append(to) or f"sent to {to}",
-         "delete_everything": lambda: "deleted"}
+TOOLS = {"search": tool(lambda query: f"results for {query}", "query"),
+         "send_email": tool(lambda to: SENT.append(to) or f"sent to {to}", "to"),
+         "delete_everything": tool(lambda: "deleted")}
 
 
 def run(model, approve=True, tools=TOOLS, agent=AGENT, **limits):
@@ -109,6 +117,14 @@ def test_missing_tool_is_caught_before_the_model_is_called():
     agent = {"instructions": "", "tools": {"nonexistent": {"ask_first": False}}}
     ticket = run(FakeModel(), agent=agent)
     assert ticket["status"] == "stopped" and ticket["text"].startswith("Tools not available")
+    # Same inspection, second thing it looks for: a tool that exists but
+    # doesn't say what arguments it takes. Shown to a model, it would look
+    # like a tool that takes none.
+    agent = {"instructions": "", "tools": {"search": {"ask_first": False}}}
+    no_manual = {"search": {"run": lambda query: "results", "purpose": "Search the web."}}
+    ticket = run(FakeModel(), agent=agent, tools=no_manual)
+    assert ticket["status"] == "stopped" and "search" in ticket["text"]
+    assert ticket["text"].startswith("Tools missing a run function, purpose or parameters")
 
 
 def test_model_outage_stops_cleanly():

@@ -16,9 +16,11 @@
 #
 # What the loop sends us (see loop.py):
 #   messages      - the conversation so far, in the house format
-#   allowed_tools - {tool name: settings}. Settings may include "purpose"
-#                   (what the tool does, shown to the model) and "parameters"
-#                   (a JSON Schema for its arguments).
+#   offered_tools - {tool name: {"purpose": ..., "parameters": ...}} for the
+#                   tools on this agent's badge. "purpose" is what the tool
+#                   does, shown to the model. "parameters" is a JSON Schema
+#                   for its arguments. The loop has already checked both
+#                   are there, so nothing here guesses at a missing one.
 #
 # What we send back:
 #   {"type": "final", "text": "...",  "cost": 0.01, "items": [...]}
@@ -100,7 +102,7 @@ class OpenAIFormat:
                             max_retries=config.MAX_RETRIES)
         self.client = client
 
-    def reply(self, messages, allowed_tools, seconds_left):
+    def reply(self, messages, offered_tools, seconds_left):
         instructions, conversation = translate_messages(messages)
         request = {
             "model": self.model,
@@ -115,8 +117,8 @@ class OpenAIFormat:
             # send them back. This asks for them.
             "include": ["reasoning.encrypted_content"],
         }
-        if allowed_tools:
-            request["tools"] = translate_tools(allowed_tools)
+        if offered_tools:
+            request["tools"] = translate_tools(offered_tools)
 
         # The loop owns the clock. The first try and each retry get an equal
         # share of the time left, so together they can't run past the
@@ -179,13 +181,12 @@ def translate_messages(messages):
     return instructions, conversation
 
 
-def translate_tools(allowed_tools):
-    # Describe each tool the way the provider expects. A tool with no
-    # "parameters" takes no arguments.
+def translate_tools(offered_tools):
+    # Describe each tool the way the provider expects.
     return [{"type": "function", "name": name,
-             "description": settings.get("purpose", ""),
-             "parameters": settings.get("parameters", {"type": "object", "properties": {}})}
-            for name, settings in allowed_tools.items()]
+             "description": settings["purpose"],
+             "parameters": settings["parameters"]}
+            for name, settings in offered_tools.items()]
 
 
 def parse_arguments(item):

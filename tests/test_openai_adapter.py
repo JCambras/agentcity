@@ -52,12 +52,19 @@ def reasoning(sealed):
     return {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": sealed}
 
 
-AGENT = {"instructions": "You are a researcher.",
-         "tools": {"search": {"purpose": "Search the web.", "ask_first": False,
-                              "parameters": {"type": "object",
-                                             "properties": {"query": {"type": "string"}},
-                                             "required": ["query"]}}}}
-TOOLS = {"search": lambda query: [{"title": "Acme", "url": f"https://acme.example/{query}"}]}
+AGENT = {"instructions": "You are a researcher.", "tools": {"search": {"ask_first": False}}}
+
+
+def search_tool(run):
+    # The search tool as the kitchen stocks it. Tests swap in different
+    # functions; the description and arguments stay the same.
+    return {"search": {"run": run, "purpose": "Search the web.",
+                       "parameters": {"type": "object",
+                                      "properties": {"query": {"type": "string"}},
+                                      "required": ["query"]}}}
+
+
+TOOLS = search_tool(lambda query: [{"title": "Acme", "url": f"https://acme.example/{query}"}])
 
 
 def run(client, tools=TOOLS, model="gpt-6.1-sol", **limits):
@@ -119,7 +126,7 @@ def test_failing_tool_goes_back_to_the_model():
         raise TimeoutError("search service down")
     client, requests = fake_server(api_reply([function_call("search", '{"query": "x"}')]),
                                    api_reply([text("Search is down; I couldn't check.")]))
-    ticket = run(client, tools={"search": broken_search})
+    ticket = run(client, tools=search_tool(broken_search))
     assert ticket["status"] == "done"
     assert ticket["messages"][3]["outcome"] == "failed"
     assert "search service down" in requests[1]["input"][2]["output"]
@@ -130,7 +137,7 @@ def test_failing_tool_goes_back_to_the_model():
 def test_garbled_arguments_stop_before_any_tool_runs():
     ran = []
     client, _ = fake_server(api_reply([function_call("search", "{not json")]))
-    ticket = run(client, tools={"search": lambda query: ran.append(query)})
+    ticket = run(client, tools=search_tool(lambda query: ran.append(query)))
     assert ticket["status"] == "stopped" and "garbled arguments" in ticket["text"]
     assert ran == []
     assert ticket["cost"] == pytest.approx(0.0045)

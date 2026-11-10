@@ -48,12 +48,19 @@ def thinking(notes, signature):
     return {"type": "thinking", "thinking": notes, "signature": signature}
 
 
-AGENT = {"instructions": "You are a researcher.",
-         "tools": {"search": {"purpose": "Search the web.", "ask_first": False,
-                              "parameters": {"type": "object",
-                                             "properties": {"query": {"type": "string"}},
-                                             "required": ["query"]}}}}
-TOOLS = {"search": lambda query: [{"title": "Acme", "url": f"https://acme.example/{query}"}]}
+AGENT = {"instructions": "You are a researcher.", "tools": {"search": {"ask_first": False}}}
+
+
+def search_tool(run):
+    # The search tool as the kitchen stocks it. Tests swap in different
+    # functions; the description and arguments stay the same.
+    return {"search": {"run": run, "purpose": "Search the web.",
+                       "parameters": {"type": "object",
+                                      "properties": {"query": {"type": "string"}},
+                                      "required": ["query"]}}}
+
+
+TOOLS = search_tool(lambda query: [{"title": "Acme", "url": f"https://acme.example/{query}"}])
 
 
 def run(client, tools=TOOLS, model="claude-sonnet-5-5", **limits):
@@ -96,7 +103,7 @@ def test_tool_call_round_trip():
     assert requests[0]["system"] == "You are a researcher."
     assert requests[0]["messages"] == [{"role": "user", "content": "Who runs Acme?"}]
     assert requests[0]["tools"] == [{"name": "search", "description": "Search the web.",
-                                     "input_schema": AGENT["tools"]["search"]["parameters"]}]
+                                     "input_schema": TOOLS["search"]["parameters"]}]
 
     for sent in requests:
         assert sent["max_tokens"] == 1_000
@@ -127,7 +134,7 @@ def test_failing_tool_goes_back_flagged_as_an_error():
         raise TimeoutError("search service down")
     client, requests = fake_server(api_reply([tool_use("search", {"query": "x"})], stop_reason="tool_use"),
                                    api_reply([text("Search is down; I couldn't check.")]))
-    ticket = run(client, tools={"search": broken_search})
+    ticket = run(client, tools=search_tool(broken_search))
     assert ticket["status"] == "done"
     assert ticket["messages"][3]["outcome"] == "failed"
     result = requests[1]["messages"][2]["content"][0]
@@ -149,7 +156,7 @@ def test_reply_that_isnt_an_answer_stops_and_counts_cost(reply):
     # other stop reasons take the same path, so repeating them adds nothing.
     ran = []
     client, _ = fake_server(reply)
-    ticket = run(client, tools={"search": lambda query: ran.append(query)})
+    ticket = run(client, tools=search_tool(lambda query: ran.append(query)))
     assert ticket["status"] == "stopped"
     assert f"didn't complete ({reply['stop_reason']})" in ticket["text"]
     assert ran == []
