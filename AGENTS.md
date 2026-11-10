@@ -83,7 +83,7 @@ Never report done without confirming the result; a citation or the model's certa
 
 ## First session on an empty repo
 
-In order, showing Jon each result: (1) set up the stack and `README.md`; (2) write the loop in `harness/` with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from Hard rules and Limits, then get the researcher's instructions from Jon, build `agents/researcher/`, and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever here proved wrong. Where this file is silent on something that matters, ask.
+In order, showing Jon each result: (1) set up the stack and `README.md`; (2) write the loop in `harness/` with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from Hard rules and Limits, then get the researcher's instructions from Jon, build `agents/pre-meeting/`, and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever here proved wrong. Where this file is silent on something that matters, ask.
 
 Until the researcher works end to end: no second agent, no unrelated features. What it needs — secrets handling, error recovery, tests — is part of it. Delete this section once it's accepted.
 

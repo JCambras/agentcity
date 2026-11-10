@@ -1,4 +1,4 @@
-# Pre-meeting researcher
+# Pre-meeting agent
 
 Help Jon walk into a call ready to ask one question the organization will recognize as its own.
 
