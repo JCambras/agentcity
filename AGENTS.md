@@ -52,6 +52,7 @@ Prefer narrow agents to broad ones, and add none when an existing agent or a pla
 - `instructions.md` — what the job is, stated simply, opening with inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
 - `tools.yaml` — the tools it may call (each with a name, purpose, and `ask_first: true/false`) and the folders it may read and write: only what its job needs. The harness refuses anything unlisted.
 - `test_agent.py` — at least one real input with the properties its output must have, plus one failure case (e.g. no sources found). Check properties mechanically where possible (e.g. every cited URL appeared in the run's search or fetch results).
+- `questions.md` (optional) — fixed questions the run command asks Jon before a run, one per line; his answers join the task.
 - `knowledge/` (optional) — files it reads before starting.
 - `memory/` (optional) — files it writes to remember across runs.
 
@@ -83,7 +84,7 @@ Never report done without confirming the result; a citation or the model's certa
 
 ## First session on an empty repo
 
-In order, showing Jon each result: (1) set up the stack and `README.md`; (2) write the loop in `harness/` with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from Hard rules and Limits, then get the researcher's instructions from Jon, build `agents/researcher/`, and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever here proved wrong. Where this file is silent on something that matters, ask.
+In order, showing Jon each result: (1) set up the stack and `README.md`; (2) write the loop in `harness/` with both model adapters, the approval gate, and limits; (3) write `agents/_shared.md` from Hard rules and Limits, then get the researcher's instructions from Jon, build `agents/pre-meeting/`, and run it on a real company with each model Jon has a key for; (4) write `agents/registry.md`; (5) fix whatever here proved wrong. Where this file is silent on something that matters, ask.
 
 Until the researcher works end to end: no second agent, no unrelated features. What it needs — secrets handling, error recovery, tests — is part of it. Delete this section once it's accepted.
 
