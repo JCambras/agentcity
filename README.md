@@ -10,7 +10,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 ## What works right now
 
-*Last updated: 2026-10-21.* If a command fails, check this list first. The thing you tried may not be built yet.
+*Last updated: 2026-11-10.* If a command fails, check this list first. The thing you tried may not be built yet.
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
@@ -21,6 +21,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 - [x] House rules every agent reads first, [agents/_shared.md](agents/_shared.md)
 - [x] Page-reading tool, [harness/tools.py](harness/tools.py) (read a real page in a coding agent's workspace; search isn't built yet)
 - [x] Run command (`uv run python -m harness run <agent> "<task>"`) (worked end to end with a stand-in for the AI, no real model yet)
+- [x] A PDF of each brief, [harness/pdf.py](harness/pdf.py), laid out by [agents/pre-meeting/brief.html](agents/pre-meeting/brief.html) (printed for real in a coding agent's workspace, from a made-up brief; not yet on your Mac, and not yet from a real model's brief)
 - [ ] Pre-meeting agent, [agents/pre-meeting/](agents/pre-meeting/) (built; not yet run with a real model: your first run is the test)
 
 **Next milestone:** you run the pre-meeting agent on a real company from this README, and it gives you a brief whose facts you can check against the page. No second agent gets built until then.
@@ -81,13 +82,16 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    uv run pytest
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
+7. **Have Google Chrome installed.** The PDF step prints with the Chrome already on your Mac (Edge, Brave or Chromium work too). It opens a private, invisible copy and never touches your open windows. Without a browser you still get the brief as Markdown, and the receipt says why there's no PDF.
 
-The suite currently has 41 checks: 12 for the loop's permissions and stopping
-rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 4 for
-the run command, 3 for the page-reading tool, and 1 that the pre-meeting
-agent may only ask to read a page. They use fake model replies
-and a fake web, and need no API keys. They do not prove a real provider will
-work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
+The suite currently has 45 checks: 12 for the loop's permissions and stopping
+rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 5 for
+the run command, 3 for the page-reading tool, 2 for the PDF step, and 2 for
+the pre-meeting agent: that it may only ask to read a page, and that its PDF
+template matches its instructions and prints. They use fake model replies
+and a fake web, and need no API keys. One of them prints a real PDF, so it
+opens Chrome for a second; on a computer with no browser it reports
+`skipped`. They do not prove a real provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
 additions and remove duplication whenever they change tests.
 
 ## Adding your API keys (one time)
@@ -115,9 +119,17 @@ uv run python -m harness run pre-meeting "Read https://example.org/ for my call 
 - The agent's name comes first, then the task in quotes.
 - It uses Claude Sonnet unless you pick another model, like `--model claude-haiku-5-5` or `--model gpt-6.1-sol`. A wrong name lists the real choices.
 - When the agent wants to use a tool marked ask-first, Terminal shows exactly what it wants to do and waits. Type `y` to allow it. Anything else, even just pressing Enter, means no.
-- At the end you get a receipt: done or stopped, rounds, time and cost. The answer is saved in `briefs/` and the full record of every step in `runs/`. Both stay on your Mac.
+- At the end you get a receipt: done or stopped, rounds, time and cost. The answer is saved in `briefs/` as Markdown, with a PDF beside it when the agent has a PDF template, and the full record of every step in `runs/`. All of it stays on your Mac.
 
 The pre-meeting agent starts by asking you four questions in Terminal: why you're meeting this person, what would make the call a win, what has happened since you last spoke, and anything else you want checked. Press Enter to skip one. It then reads up to ten pages on the organization's own website and writes a brief of 800 to 1,100 words: who you're meeting, background, what sets them apart, what they have said about technology and AI, where you could help, five questions to ask, and what would make the call a success. It asks before reading each page, so expect one prompt per page, each showing an address on the organization's own site. Type `n` to any other address. Every fact carries the number of the page it came from, and anything marked "My read" is the agent's judgment, not a fact from the site. Answer the prompts promptly: for now the 350-second limit keeps counting while a prompt waits for you.
+
+The agent writes plain words; a separate step, with no AI in it, lays them out as the PDF. Think of plating: the cook cooks, and the pass puts every dish on the same plate. The plate is [agents/pre-meeting/brief.html](agents/pre-meeting/brief.html): your answers, who you're meeting and what you asked to have checked down the left, everything else on the right. To change how briefs look, change that file, then print a saved brief again without paying for a new run:
+
+```
+uv run python -m harness pdf pre-meeting briefs/<the brief's file name>.md
+```
+
+Nothing a web page says can come alive in the PDF: code and pictures are shown as plain text, and a link is always shown as the address it really leads to.
 
 ## How a run ends
 
@@ -136,6 +148,7 @@ Every run ends one of three ways.
 | `Unexpected model response: ...` | The adapter got a reply it didn't understand | It's a bug. Give it to your coding agent. |
 | `The model adapter didn't report the call's cost.` | The adapter forgot the price tag, so the run stopped before it could overspend | It's a bug. Give it to your coding agent. |
 | `Blocked: <tool>.` | The agent tried something it isn't allowed to do | The rules worked. Read what it tried. |
+| `No PDF: ...` | The run finished and the brief is saved as Markdown, but the PDF couldn't be printed | Usually no Chrome on this computer: install it, then print the saved brief with the `pdf` command above. Anything else is a bug for your coding agent. |
 
 ## Where things live
 
@@ -146,17 +159,19 @@ Every run ends one of three ways.
 | `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
 | `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
 | `agents/_shared.md` | House rules every agent reads before its own job | Yes. It's plain English. |
-| `agents/<name>/` | One folder per agent. The first is `agents/pre-meeting/`. A `questions.md` inside is asked before each run. | Yes, with care: its `tools.yaml` is its permissions |
+| `agents/<name>/` | One folder per agent. The first is `agents/pre-meeting/`. A `questions.md` inside is asked before each run. A `brief.html` inside is the layout of its PDF. | Yes, with care: its `tools.yaml` is its permissions |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
 | `harness/__main__.py` | The run command | Same as the loop |
 | `harness/tools.py` | The tools agents can use | Same as the loop |
+| `harness/pdf.py` | The step that prints a finished brief as a PDF | Same as the loop |
 | `harness/config.py` | The run limits (rounds, seconds, dollars) and the default model | Yes. This is where you raise or lower a limit. |
 | `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
 | `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
 | `tests/AGENTS.md` | Rules for deciding which tests earn their place | Yes. Coding agents read it before changing tests. |
+| `vendor/` | Files copied in from elsewhere, each with a note on its source, version and license. So far: the fonts the PDFs are set in. | Leave it alone |
 | `.env.example` | Shows which keys go in `.env`, with fake values | Leave it alone. Never put real keys here. |
 | `.env` | Your real keys. Stays on your Mac. | Yes, only you |
-| `briefs/` | Agents' finished answers | Read them. They stay on your Mac. |
+| `briefs/` | Agents' finished answers: Markdown, and a PDF beside it | Read them. They stay on your Mac. |
 | `runs/` | The full record of every run | Read them. They stay on your Mac. |
 | `pyproject.toml`, `uv.lock` | The project's library list, and the exact versions installed | Leave them to uv |
 

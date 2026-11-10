@@ -25,7 +25,7 @@ Not all of this exists yet (README's "What works right now" says what does); set
 - The brain is swappable — Claude, OpenAI, or Grok, chosen per run — through one small adapter per API format; nothing else depends on the model. Grok shares OpenAI's format, so three brains need two adapters. The default model is in `harness/config.py`. Take model IDs and tool versions from provider docs, not memory.
 - The loop runs every tool itself, search and page fetching included, so every model gets the same tools and results. Search uses one search service; fetching is a plain web request.
 - Each run starts clean; only what it writes to files survives.
-- Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Test: `uv run pytest`.
+- Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Print a saved brief's PDF again: `uv run python -m harness pdf <agent> briefs/<file>.md`. Test: `uv run pytest`.
 - Tests check properties, not wording, since phrasing varies run to run. Harness tests (loop, approval gate, limits) use a fake model. Real-model tests are marked `live`: `uv run pytest -m live`.
 - Before adding, changing, or reviewing tests, read [tests/AGENTS.md](tests/AGENTS.md): every test must earn its place.
 - Code style: plain-English comments that simply explain why, so Jon can follow. Readable beats short.
@@ -53,6 +53,7 @@ Prefer narrow agents to broad ones, and add none when an existing agent or a pla
 - `tools.yaml` — the tools it may call (each with a name, purpose, and `ask_first: true/false`) and the folders it may read and write: only what its job needs. The harness refuses anything unlisted.
 - `test_agent.py` — at least one real input with the properties its output must have, plus one failure case (e.g. no sources found). Check properties mechanically where possible (e.g. every cited URL appeared in the run's search or fetch results).
 - `questions.md` (optional) — fixed questions the run command asks Jon before a run, one per line; his answers join the task.
+- `brief.html` (optional) — the layout of its PDF. The agent writes plain Markdown; `harness/pdf.py` fills this template and prints the PDF beside it. Layout is never the model's job.
 - `knowledge/` (optional) — files it reads before starting.
 - `memory/` (optional) — files it writes to remember across runs.
 
