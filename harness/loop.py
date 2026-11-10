@@ -31,7 +31,8 @@
 # billed it, the adapter puts that amount on the error as `cost` so it still
 # counts against the budget. The adapter validates the provider's
 # output into this shape, and translates `messages` back into the provider's
-# format, serializing tool `content` (raw Python) however that provider wants it.
+# format. Tool `content` is already text, cut to size (see STEP 11), so
+# every model is handed exactly the same thing.
 # Tool messages carry two extra keys for the receipt (outcome, decision);
 # the adapter ignores them.
 #
@@ -44,6 +45,7 @@
 #   cost     - dollars spent, as reported by the adapter
 #   messages - the full conversation, which doubles as the receipt
 
+import json
 import threading
 import time
 
@@ -94,9 +96,28 @@ def run_with_deadline(function, arguments, seconds):
     return box["result"]
 
 
+def as_text(result):
+    # Tools return Python values. Models read text.
+    if isinstance(result, str):
+        return result
+    return json.dumps(result, default=str)
+
+
+def cut_to_size(text, limit):
+    # PORTION CONTROL
+    # Keep the first `limit` characters and say plainly that the rest was
+    # left out, so the model knows it's looking at part of something and can
+    # ask for less instead of assuming it saw everything.
+    if len(text) <= limit:
+        return text
+    return (text[:limit] + f"\n[Cut off here. This result was {len(text):,} characters and "
+            f"only the first {limit:,} are shown. Ask for something narrower to see the rest.]")
+
+
 def run_agent(task, agent, model, tools, request_approval,
               max_steps=config.MAX_STEPS, max_seconds=config.MAX_SECONDS,
-              max_cost=config.MAX_COST, policy=default_policy):
+              max_cost=config.MAX_COST, max_result_chars=config.MAX_RESULT_CHARS,
+              policy=default_policy):
 
     # STEP 1: RECEIVE THE ORDER
     # First Mate has assigned a task to an agent.
@@ -212,6 +233,12 @@ def run_agent(task, agent, model, tools, request_approval,
 
         halt = None
 
+        # One tray per round: this round's results share a fixed allowance
+        # of characters, split equally. One call gets the whole tray; ten
+        # calls get a tenth each. However many tools the model asks for at
+        # once, a round can only add so much to the bill.
+        share = max_result_chars // len(calls)
+
         for call in calls:
             name, arguments = call["name"], call.get("arguments") or {}
 
@@ -258,13 +285,19 @@ def run_agent(task, agent, model, tools, request_approval,
                 outcome, result = "blocked", f"{name} is outside this agent's authority."
                 halt = f"Blocked: {name}."
 
+            # STEP 11: PLATE THE RESULT
+            # Whatever happened goes into the history as text, cut to this
+            # call's share of the tray. Error messages are cut too: a failed
+            # fetch can carry a whole web page inside its error.
+
             messages.append({"role": "tool", "tool_call_id": call["id"],
-                             "content": result, "outcome": outcome, "decision": decision})
+                             "content": cut_to_size(as_text(result), share),
+                             "outcome": outcome, "decision": decision})
 
         if halt:
             return finish("stopped", halt)
 
-    # STEP 11: CLOSE THE KITCHEN
+    # STEP 12: CLOSE THE KITCHEN
     # Prevent an agent from running indefinitely.
 
     return finish("stopped", "Maximum steps reached.")

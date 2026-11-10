@@ -174,7 +174,8 @@ def translate_messages(messages):
         elif role == "tool":
             conversation.append({"type": "function_call_output",
                                  "call_id": message["tool_call_id"],
-                                 "output": as_text(message["content"])})
+                                 # already text; the loop saw to that
+                                 "output": message["content"]})
         else:
             raise ValueError(f"Unknown message role: {role!r}")
     return instructions, conversation
@@ -233,10 +234,3 @@ def cost_of(model, usage):
 def first_number(used, *names):
     # The first of these usage fields that the provider actually filled in.
     return next((used[name] for name in names if used.get(name) is not None), None)
-
-
-def as_text(result):
-    # Tools return Python values. The provider wants text.
-    if isinstance(result, str):
-        return result
-    return json.dumps(result, default=str)

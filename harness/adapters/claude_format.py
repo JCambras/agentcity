@@ -34,7 +34,6 @@
 # is on purpose: if one adapter were ever handed the other's history, it
 # would fail loudly on the missing key instead of sending gibberish.
 
-import json
 import os
 
 import anthropic
@@ -189,7 +188,7 @@ def translate_messages(messages):
             conversation[-1]["content"].append({
                 "type": "tool_result",
                 "tool_use_id": message["tool_call_id"],
-                "content": as_text(message["content"]),
+                "content": message["content"],  # already text; the loop saw to that
                 # Claude lets us flag a result as an error: the tool failed,
                 # or Jon said no, or it never ran. The text says which.
                 "is_error": message["outcome"] != "ok",
@@ -245,10 +244,3 @@ def cost_of(model, usage):
                + written_other * price_in * CACHE_WRITE_1_HOUR
                + tokens_out * price_out)
     return dollars / 1_000_000
-
-
-def as_text(result):
-    # Tools return Python values. Claude wants text.
-    if isinstance(result, str):
-        return result
-    return json.dumps(result, default=str)

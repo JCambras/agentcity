@@ -131,6 +131,21 @@ def test_stops_before_a_call_likely_to_go_over():
     assert ticket["cost"] == 1.20 and model.replies  # the second call was never made
 
 
+def test_big_results_are_cut_to_the_rounds_allowance():
+    # Two searches in one round share a 100-character allowance, so each
+    # result keeps its first 50 characters and says the rest was left out.
+    # Uncut, a single huge page costs more than the whole budget to read,
+    # and the cost forecast can't see it coming.
+    pages = {**TOOLS, "search": tool(lambda query: query * 1_000, "query")}
+    two_searches = {"type": "tool", "cost": 0.01,
+                    "calls": [{"id": "c1", "name": "search", "arguments": {"query": "a"}},
+                              {"id": "c2", "name": "search", "arguments": {"query": "b"}}]}
+    ticket = run(FakeModel(two_searches, final("ok")), tools=pages, max_result_chars=100)
+    results = [m["content"] for m in ticket["messages"] if m["role"] == "tool"]
+    assert [r[:51] for r in results] == ["a" * 50 + "\n", "b" * 50 + "\n"]
+    assert all("was 1,000 characters" in r and len(r) < 250 for r in results)
+
+
 def test_missing_cost_stops_the_run():
     no_cost = {"type": "final", "text": "free?"}
     ticket = run(FakeModel(no_cost))
