@@ -37,9 +37,10 @@
 import json
 import os
 
+import anthropic
 from anthropic import Anthropic
 
-from harness import config
+from harness.adapters.retry import call_within
 
 # Every Claude model we can use, and what it costs.
 # Prices are dollars per 1 million tokens: (input, output).
@@ -92,9 +93,7 @@ class ClaudeFormat:
             api_key = os.environ.get("ANTHROPIC_API_KEY")
             if not api_key:
                 raise RuntimeError("ANTHROPIC_API_KEY isn't set, so there's no way to reach Claude.")
-            # The SDK retries rate limits and outages on its own, up to the
-            # limit in config.py.
-            client = Anthropic(api_key=api_key, max_retries=config.MAX_RETRIES)
+            client = Anthropic(api_key=api_key)
         self.client = client
 
     def reply(self, messages, offered_tools, seconds_left):
@@ -119,11 +118,12 @@ class ClaudeFormat:
         if offered_tools:
             request["tools"] = translate_tools(offered_tools)
 
-        # The loop owns the clock. The first try and each retry get an equal
-        # share of the time left, so together they can't run past the
-        # run's deadline.
-        per_try = seconds_left / (config.MAX_RETRIES + 1)
-        response = self.client.with_options(timeout=per_try).messages.create(**request)
+        # The loop owns the clock. Each try may use all the time that's
+        # left, quick failures are retried, and a timeout is not (see
+        # retry.py). The SDK's own retries are switched off (max_retries=0)
+        # so the two don't stack.
+        response = call_within(seconds_left, anthropic, lambda timeout: self.client.with_options(
+            timeout=timeout, max_retries=0).messages.create(**request))
 
         # Count the money first. A reply that was cut off, refused, or came
         # back garbled was still billed, and it must count against the

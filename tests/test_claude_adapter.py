@@ -15,6 +15,9 @@ from harness.adapters.claude_format import ClaudeFormat
 from harness.loop import run_agent
 
 
+TIMED_OUT = "the provider never answers"  # put this in a script to make a call time out
+
+
 def fake_server(*replies):
     # Returns (client, requests): a real Anthropic client wired to a fake
     # server that hands out `replies` in order, and the list of requests it received.
@@ -23,7 +26,12 @@ def fake_server(*replies):
     def handle(request):
         requests.append(json.loads(request.content))
         requests[-1]["_timeout"] = request.extensions["timeout"]["read"]
-        return httpx2.Response(200, json=queue.pop(0))
+        reply = queue.pop(0)
+        if reply is TIMED_OUT:
+            raise httpx2.ReadTimeout("timed out", request=request)
+        if isinstance(reply, httpx2.Response):
+            return reply  # a scripted failure, such as "overloaded"
+        return httpx2.Response(200, json=reply)
 
     client = Anthropic(api_key="fake", http_client=httpx2.Client(transport=httpx2.MockTransport(handle)))
     return client, requests
@@ -162,6 +170,28 @@ def test_reply_that_isnt_an_answer_stops_and_counts_cost(reply):
     assert ran == []
     # Billed even though unusable: 1,000 in at $2/M + 200 out at $10/M.
     assert ticket["cost"] == pytest.approx(0.004)
+
+
+def test_timed_out_call_is_not_retried():
+    # A call that used up the clock can't finish on a second try either, and
+    # every try may be billed with no price the loop can see. One try, then stop.
+    client, requests = fake_server(TIMED_OUT, api_reply([text("too late")]))
+    ticket = run(client, max_seconds=30)
+    assert ticket["status"] == "stopped" and ticket["text"].startswith("Model call failed")
+    assert len(requests) == 1
+
+
+def test_quick_failure_is_retried_with_all_the_time_left():
+    # "Overloaded" fails in a moment and usually clears, so it's worth a
+    # second try. Both tries may use (nearly) the whole 30 seconds: not a
+    # third each, which is what cut long answers off late in a run.
+    overloaded = httpx2.Response(529, headers={"retry-after": "0"},
+                                 json={"type": "error", "error": {"type": "overloaded_error",
+                                                                  "message": "Overloaded"}})
+    client, requests = fake_server(overloaded, api_reply([text("Jane Doe runs Acme.")]))
+    ticket = run(client, max_seconds=30)
+    assert ticket["status"] == "done" and ticket["text"] == "Jane Doe runs Acme."
+    assert len(requests) == 2 and all(20 < sent["_timeout"] <= 30 for sent in requests)
 
 
 def test_missing_usage_stops_instead_of_counting_zero():

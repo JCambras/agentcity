@@ -3,6 +3,8 @@
 # checked through this same loop in test_openai_adapter.py, without repeating
 # them here. These scripted models make no real API calls.
 
+import time
+
 from harness.loop import run_agent
 
 
@@ -94,6 +96,30 @@ def test_step_limit():
 def test_time_limit():
     ticket = run(FakeModel(call("search", query="x"), final("late")), max_seconds=-1)
     assert ticket["status"] == "stopped" and ticket["text"] == "Time budget exhausted."
+
+
+def test_waiting_for_the_owner_does_not_use_up_the_run_time():
+    # The owner takes twice the whole time limit to say yes. If that wait
+    # counted, the approved email would go out and the run would then die as
+    # "out of time" before the agent could report on it.
+    def slow_owner(name, arguments):
+        time.sleep(0.3)
+        return True
+    ticket = run_agent("Research Acme", AGENT, FakeModel(call("send_email", to="jon"), final("sent")),
+                       TOOLS, request_approval=slow_owner, max_seconds=0.15)
+    assert ticket["status"] == "done" and ticket["seconds"] < 0.15
+
+
+def test_slow_tool_is_cut_off_at_the_time_limit():
+    # A web page that never loads must not hold the run hostage. The loop
+    # stops waiting at the limit, and the transcript says the tool was left
+    # running, so nobody repeats it without checking.
+    stuck = {**TOOLS, "search": tool(lambda query: time.sleep(5), "query")}
+    ticket = run(FakeModel(call("search", query="x"), final("never")), tools=stuck, max_seconds=0.2)
+    assert ticket["status"] == "stopped"
+    assert ticket["text"] == "Time budget exhausted: search was still running."
+    assert ticket["seconds"] < 2  # nowhere near the tool's 5
+    assert last_tool_message(ticket)["outcome"] == "timed_out"
 
 
 def test_stops_before_a_call_likely_to_go_over():

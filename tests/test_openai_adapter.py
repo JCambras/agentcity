@@ -14,6 +14,9 @@ from harness.adapters.openai_format import OpenAIFormat
 from harness.loop import run_agent
 
 
+TIMED_OUT = "the provider never answers"  # put this in a script to make a call time out
+
+
 def fake_server(*replies):
     # Returns (client, requests): a real OpenAI client wired to a fake server
     # that hands out `replies` in order, and the list of requests it received.
@@ -22,7 +25,12 @@ def fake_server(*replies):
     def handle(request):
         requests.append(json.loads(request.content))
         requests[-1]["_timeout"] = request.extensions["timeout"]["read"]
-        return httpx2.Response(200, json=queue.pop(0))
+        reply = queue.pop(0)
+        if reply is TIMED_OUT:
+            raise httpx2.ReadTimeout("timed out", request=request)
+        if isinstance(reply, httpx2.Response):
+            return reply  # a scripted failure, such as "overloaded"
+        return httpx2.Response(200, json=reply)
 
     client = OpenAI(api_key="fake", http_client=httpx2.Client(transport=httpx2.MockTransport(handle)))
     return client, requests
@@ -155,6 +163,17 @@ def test_unfinished_reply_stops_and_counts_cost(status):
     assert ticket["cost"] == pytest.approx(0.0045)
     if status == "failed":
         assert "boom" in ticket["text"]
+
+
+def test_quick_failure_is_retried():
+    # The retry rules are shared with the Claude adapter and tested there.
+    # This checks the one thing that's separate: this adapter is wired to
+    # OpenAI's own error types, so a rate limit is recognized as retryable.
+    rate_limited = httpx2.Response(429, headers={"retry-after": "0"},
+                                   json={"error": {"type": "rate_limit_error", "message": "Slow down"}})
+    client, requests = fake_server(rate_limited, api_reply([text("Jane Doe runs Acme.")]))
+    ticket = run(client, max_seconds=30)
+    assert ticket["status"] == "done" and len(requests) == 2
 
 
 def test_missing_usage_stops_instead_of_counting_zero():

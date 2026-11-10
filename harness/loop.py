@@ -39,10 +39,12 @@
 #   status   - "done" if the meal was served, "stopped" if the kitchen halted
 #   text     - the finished meal, or the reason the kitchen stopped
 #   steps    - how many rounds the chef took
-#   seconds  - wall-clock time of the run
+#   seconds  - how long the agent worked. Time spent waiting for the owner
+#              to answer an approval isn't counted (see the clock, below)
 #   cost     - dollars spent, as reported by the adapter
 #   messages - the full conversation, which doubles as the receipt
 
+import threading
 import time
 
 from harness import config
@@ -59,6 +61,39 @@ def default_policy(agent, task, name, arguments):
     return "ask" if settings.get("ask_first", True) else "allow"
 
 
+class OutOfTime(Exception):
+    # A tool was still running when the run's time ran out.
+    pass
+
+
+def run_with_deadline(function, arguments, seconds):
+    # THE KITCHEN TIMER
+    # Run one tool, but stop waiting for it after `seconds`.
+    #
+    # The tool runs on a helper thread (a second pair of hands) while the
+    # loop watches the clock. Python has no safe way to yank a running
+    # function to a halt, so when time is up the loop walks away rather than
+    # wait forever on, say, a web page that never loads. The abandoned tool
+    # is cleaned up when the program exits. Until then it may still finish
+    # what it was doing, which is why the loop says so in the transcript.
+    box = {}
+
+    def work():
+        try:
+            box["result"] = function(**arguments)
+        except Exception as error:
+            box["error"] = error
+
+    helper = threading.Thread(target=work, daemon=True)
+    helper.start()
+    helper.join(max(seconds, 0))
+    if helper.is_alive():
+        raise OutOfTime()
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
+
+
 def run_agent(task, agent, model, tools, request_approval,
               max_steps=config.MAX_STEPS, max_seconds=config.MAX_SECONDS,
               max_cost=config.MAX_COST, policy=default_policy):
@@ -73,9 +108,28 @@ def run_agent(task, agent, model, tools, request_approval,
     allowed_tools = agent["tools"]
     step, started, spent, last_cost = 0, time.monotonic(), 0.0, 0.0
 
+    # THE CLOCK
+    # The time limit is on the agent's work, not on the owner's attention.
+    # While the owner is deciding on an approval, the clock is paused:
+    # `waited` adds up those pauses, and they're taken back out below.
+    # Otherwise a slow "yes" would end the run right after the approved
+    # action went through, before the agent could report on it.
+    waited = 0.0
+
+    def worked():
+        return time.monotonic() - started - waited
+
+    def ask_owner(name, arguments):
+        nonlocal waited
+        asked = time.monotonic()
+        try:
+            return request_approval(name, arguments)
+        finally:
+            waited += time.monotonic() - asked
+
     def finish(status, text):
         return {"status": status, "text": text, "steps": step,
-                "seconds": round(time.monotonic() - started, 1), "cost": round(spent, 4),
+                "seconds": round(worked(), 1), "cost": round(spent, 4),
                 "messages": messages}
 
     # STEP 2: INSPECT THE KITCHEN BEFORE SERVICE
@@ -113,7 +167,7 @@ def run_agent(task, agent, model, tools, request_approval,
         # much as the last. Stop before a call that would likely go over,
         # not after.
 
-        seconds_left = max_seconds - (time.monotonic() - started)
+        seconds_left = max_seconds - worked()
         if seconds_left <= 0:
             return finish("stopped", "Time budget exhausted.")
         if spent > max_cost:
@@ -160,25 +214,39 @@ def run_agent(task, agent, model, tools, request_approval,
 
         for call in calls:
             name, arguments = call["name"], call.get("arguments") or {}
+
+            # The time limit is checked before every tool, not just once a
+            # round: don't start a tool there's no time left to wait for.
+            if not halt and max_seconds - worked() <= 0:
+                halt = "Time budget exhausted."
             decision = None if halt else policy(agent, task, name, arguments)
 
             if halt:
-                outcome, result = "skipped", "Not run: an earlier call in this batch was blocked."
+                outcome, result = "skipped", "Not run: the run stopped before this call."
 
             # STEP 8: ASK THE OWNER, IF THE PERMISSION DESK SAYS SO
             # A refusal goes back to the chef as information, not as a shutdown.
+            # The clock is paused while the owner decides (see THE CLOCK).
 
-            elif decision == "ask" and not request_approval(name, arguments):
+            elif decision == "ask" and not ask_owner(name, arguments):
                 outcome, result = "denied", (f"The owner declined {name}. Do not retry it; "
                                              "try another approach or explain what you need.")
 
             # STEP 9: USE THE EQUIPMENT
             # Bad arguments, wrong argument names and runtime errors all land
             # in the same place, and all go back to the chef so it can adjust.
+            # A tool that's still running when the run's time is up is
+            # different: the run stops, and the transcript says the tool may
+            # still finish, so nobody repeats it without checking.
 
             elif decision in ("allow", "ask"):
                 try:
-                    outcome, result = "ok", tools[name]["run"](**arguments)
+                    outcome, result = "ok", run_with_deadline(tools[name]["run"], arguments,
+                                                              max_seconds - worked())
+                except OutOfTime:
+                    outcome, result = "timed_out", (f"{name} was still running when the run's time ran out. "
+                                                    "It may still finish: check before doing it again.")
+                    halt = f"Time budget exhausted: {name} was still running."
                 except Exception as error:
                     outcome, result = "failed", f"Error: {name} failed: {error}"
 
