@@ -5,7 +5,7 @@
 
 import time
 
-from harness.loop import run_agent
+from harness.loop import LAST_CALL, run_agent
 
 
 class FakeModel:
@@ -89,8 +89,34 @@ def test_tool_with_no_ask_first_setting_asks():
 # --- Limits ---
 
 def test_step_limit():
+    # Three rounds allowed; the model asks for tools every time. On round 3
+    # it's told it's the last call and ignores that: those tools aren't run
+    # (nothing could use the results), and the run stops at the limit with
+    # every call still answered in the transcript.
     ticket = run(FakeModel(*[call("search", query="x")] * 3), max_steps=3)
     assert ticket["status"] == "stopped" and ticket["text"] == "Maximum steps reached."
+    notes = [m for m in ticket["messages"] if m == {"role": "user", "content": LAST_CALL}]
+    assert len(notes) == 1 and ticket["messages"][-3] == notes[0]   # right before round 3's reply
+    assert last_tool_message(ticket)["outcome"] == "skipped"
+
+
+class ObedientModel(FakeModel):
+    # Keeps asking for tools until told it's the last call, then answers.
+    def reply(self, messages, allowed_tools, seconds_left):
+        if messages[-1] == {"role": "user", "content": LAST_CALL}:
+            return final("Here's what I have so far.", cost=0.90)
+        return call("search", cost=0.90, query="x")
+
+
+def test_last_call_lets_the_model_answer_before_the_budget_closes():
+    # $0.90 a call on a $2 budget: round 2 is the last that fits, so the
+    # model is warned then, and only then. Without the warning it would be
+    # cut off with no final answer at all.
+    ticket = run(ObedientModel())
+    assert ticket["status"] == "done" and ticket["steps"] == 2
+    assert ticket["cost"] == 1.80
+    notes = [i for i, m in enumerate(ticket["messages"]) if m == {"role": "user", "content": LAST_CALL}]
+    assert len(notes) == 1 and ticket["messages"][notes[0] + 1]["content"]["type"] == "final"
 
 
 def test_time_limit():

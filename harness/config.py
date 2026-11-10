@@ -20,3 +20,8 @@ MAX_RETRIES = 2     # retries for a failed model call (rate limit, outage)
 # budget in a single call. 100,000 characters is very roughly 30,000 tokens.
 # It's a first guess; real runs will tell us if it's wrong.
 MAX_RESULT_CHARS = 100_000
+
+# The brain a run uses unless you pick another with --model. Sonnet is a
+# middle ground: much cheaper than Opus, stronger than Haiku. Any model
+# listed in harness/adapters/ works.
+DEFAULT_MODEL = "claude-sonnet-5-5"

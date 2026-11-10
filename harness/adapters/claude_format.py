@@ -174,7 +174,16 @@ def translate_messages(messages):
                 raise ValueError("More than one system message; the house format allows one.")
             instructions = message["content"]
         elif role == "user":
-            conversation.append({"role": "user", "content": message["content"]})
+            if conversation and conversation[-1]["role"] == "user":
+                # Claude wants one user turn at a time. A note that follows a
+                # batch of tool results (the loop's last call) joins that
+                # message, after the results: Claude requires that order.
+                previous = conversation[-1]["content"]
+                if isinstance(previous, str):
+                    previous = conversation[-1]["content"] = [{"type": "text", "text": previous}]
+                previous.append({"type": "text", "text": message["content"]})
+            else:
+                conversation.append({"role": "user", "content": message["content"]})
         elif role == "assistant":
             # Replay Claude's own reply exactly as it sent it.
             conversation.append({"role": "assistant", "content": message["content"]["blocks"]})

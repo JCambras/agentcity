@@ -12,7 +12,7 @@ import pytest
 from anthropic import Anthropic
 
 from harness.adapters.claude_format import ClaudeFormat
-from harness.loop import run_agent
+from harness.loop import LAST_CALL, run_agent
 
 
 TIMED_OUT = "the provider never answers"  # put this in a script to make a call time out
@@ -100,7 +100,7 @@ def test_tool_call_round_trip():
         api_reply([text("Jane Doe runs Acme.")], **CACHED))
     brain = ClaudeFormat("claude-sonnet-5-5", client=client, max_tokens=1_000)
     ticket = run_agent("Who runs Acme?", AGENT, brain, TOOLS,
-                       request_approval=lambda *a: True, max_seconds=30)
+                       request_approval=lambda *a: True, max_seconds=30, max_steps=3)
 
     assert ticket["status"] == "done" and ticket["text"] == "Jane Doe runs Acme."
     assert ticket["steps"] == 3 and len(requests) == 3
@@ -133,8 +133,14 @@ def test_tool_call_round_trip():
     ]
     # By the last request, user and assistant still take turns, and the
     # second round's result got its own message instead of joining the first's.
+    # Round 3 was the last the budget allowed, so the loop's last-call note
+    # went along too. Claude requires it in the results' message, after them.
     assert [m["role"] for m in requests[2]["messages"]] == ["user", "assistant"] * 2 + ["user"]
-    assert [r["tool_use_id"] for r in requests[2]["messages"][4]["content"]] == ["c"]
+    assert requests[2]["messages"][4]["content"] == [
+        {"type": "tool_result", "tool_use_id": "c", "is_error": False,
+         "content": '[{"title": "Acme", "url": "https://acme.example/board"}]'},
+        {"type": "text", "text": LAST_CALL},
+    ]
 
 
 def test_failing_tool_goes_back_flagged_as_an_error():
