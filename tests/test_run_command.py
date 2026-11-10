@@ -5,6 +5,7 @@
 import json
 from datetime import date
 
+import harness.__main__ as front_of_house
 from harness.__main__ import ask_owner, load_agent, main, run
 
 
@@ -79,3 +80,27 @@ def test_a_typo_stops_with_a_plain_message(tmp_path, capsys):
     assert "scuot" in capsys.readouterr().err
     assert main(["run", "scout", "Research Acme", "--model", "claude-sonet"], root=tmp_path) == 2
     assert "claude-sonnet-5-5" in capsys.readouterr().err   # it lists the real choices
+
+
+def test_your_answers_to_an_agents_questions_reach_it(tmp_path, monkeypatch):
+    # An agent's questions.md is asked before the run. The answers are only
+    # useful if they travel with the task, a skipped one is marked as skipped,
+    # and a run with nobody at the keyboard still goes ahead on the task alone.
+    make_agent(tmp_path, "tools:\n  - name: fetch_page\n    purpose: Read company websites.\n    ask_first: true\n")
+    (tmp_path / "agents" / "scout" / "questions.md").write_text(
+        "# Asked before a run\n\n1. What would make this a win?\n- Any leads?\n")
+    monkeypatch.setattr(front_of_house, "pick_model", lambda model_id: FakeModel())
+    replies = {"1. What would make this a win?": "A second meeting", "2. Any leads?": ""}
+    monkeypatch.setattr("builtins.input", lambda prompt: replies.get(prompt.split("\n")[0], "n"))
+
+    assert main(["run", "scout", "Research Acme"], root=tmp_path) == 0
+    [record] = (tmp_path / "runs").glob("*/ticket.json")
+    task = json.loads(record.read_text())["task"]
+    assert task.startswith("Research Acme")
+    assert "What would make this a win?\n   Jon: A second meeting" in task
+    assert "Any leads?\n   Jon: (skipped)" in task
+
+    def nobody_there(prompt):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", nobody_there)
+    assert front_of_house.ask_questions("scout", tmp_path) == ""

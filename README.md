@@ -82,8 +82,8 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
-The suite currently has 40 checks: 12 for the loop's permissions and stopping
-rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 3 for
+The suite currently has 41 checks: 12 for the loop's permissions and stopping
+rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 4 for
 the run command, 3 for the page-reading tool, and 1 that the pre-meeting
 agent may only ask to read a page. They use fake model replies
 and a fake web, and need no API keys. They do not prove a real provider will
@@ -109,7 +109,7 @@ Never paste a key into a chat, an email, or any other file.
 ## Running an agent
 
 ```
-uv run python -m harness run pre-meeting "Read https://example.org/ for my call with Example Org. I want to learn what they are working on and whether I could help."
+uv run python -m harness run pre-meeting "Read https://example.org/ for my call with Example Org."
 ```
 
 - The agent's name comes first, then the task in quotes.
@@ -117,7 +117,7 @@ uv run python -m harness run pre-meeting "Read https://example.org/ for my call 
 - When the agent wants to use a tool marked ask-first, Terminal shows exactly what it wants to do and waits. Type `y` to allow it. Anything else, even just pressing Enter, means no.
 - At the end you get a receipt: done or stopped, rounds, time and cost. The answer is saved in `briefs/` and the full record of every step in `runs/`. Both stay on your Mac.
 
-The pre-meeting agent reads the one page you give it and writes a brief of about 200 words: up to two facts, each with the page's own words in quotes, three questions to ask, and the one thing it couldn't tell. It asks before reading: expect exactly one prompt, showing exactly your address. Before your call, search the page for each quoted phrase to check it.
+The pre-meeting agent starts by asking you three questions in Terminal: what would make the call a win, where things stand with them, and any lead you want checked. Press Enter to skip one. It then reads the one page you gave it and writes a brief of about 200 words: up to two facts, each with the page's own words in quotes, three questions to ask, and the one thing it couldn't tell. It asks before reading: expect exactly one prompt, showing exactly your address. Before your call, search the page for each quoted phrase to check it.
 
 ## How a run ends
 
@@ -146,7 +146,7 @@ Every run ends one of three ways.
 | `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
 | `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
 | `agents/_shared.md` | House rules every agent reads before its own job | Yes. It's plain English. |
-| `agents/<name>/` | One folder per agent. The first is `agents/pre-meeting/`. | Yes, with care: its `tools.yaml` is its permissions |
+| `agents/<name>/` | One folder per agent. The first is `agents/pre-meeting/`. A `questions.md` inside is asked before each run. | Yes, with care: its `tools.yaml` is its permissions |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
 | `harness/__main__.py` | The run command | Same as the loop |
 | `harness/tools.py` | The tools agents can use | Same as the loop |

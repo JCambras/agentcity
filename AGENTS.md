@@ -52,6 +52,7 @@ Prefer narrow agents to broad ones, and add none when an existing agent or a pla
 - `instructions.md` — what the job is, stated simply, opening with inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
 - `tools.yaml` — the tools it may call (each with a name, purpose, and `ask_first: true/false`) and the folders it may read and write: only what its job needs. The harness refuses anything unlisted.
 - `test_agent.py` — at least one real input with the properties its output must have, plus one failure case (e.g. no sources found). Check properties mechanically where possible (e.g. every cited URL appeared in the run's search or fetch results).
+- `questions.md` (optional) — fixed questions the run command asks Jon before a run, one per line; his answers join the task.
 - `knowledge/` (optional) — files it reads before starting.
 - `memory/` (optional) — files it writes to remember across runs.
 

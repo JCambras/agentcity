@@ -2,7 +2,7 @@
 #
 # Purpose:
 # What happens when you type, in the agentcity folder:
-#   uv run python -m harness run researcher "Research Acme"
+#   uv run python -m harness run pre-meeting "Read https://example.org/ for my call with Example Org."
 #
 # Restaurant analogy:
 # The front of house. It takes your order, hands the right cook the house
@@ -14,13 +14,16 @@
 #   2. Load the agent's folder: the house rules (agents/_shared.md), its own
 #      job (instructions.md) and its badge (tools.yaml). Add today's date.
 #   3. Pick the translator for the model you chose.
-#   4. Run the loop, asking you yes/no in Terminal whenever the agent wants a
+#   4. If the agent's folder has a questions.md, ask you those questions and
+#      add your answers to the task.
+#   5. Run the loop, asking you yes/no in Terminal whenever the agent wants a
 #      tool marked ask_first.
-#   5. Save the answer in briefs/ and the full record in runs/, then print
+#   6. Save the answer in briefs/ and the full record in runs/, then print
 #      a short receipt.
 
 import argparse
 import json
+import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -100,6 +103,37 @@ def ask_owner(tool, arguments):
     return answer.strip().lower() in ("y", "yes")
 
 
+def ask_questions(name, root=ROOT):
+    # Some agents start by asking you a few fixed questions, kept in plain
+    # text at agents/<name>/questions.md: every line that starts with a number
+    # or a dash is one question. Your answers ride along with the task, so the
+    # agent reads them exactly as it reads the task itself.
+    #
+    # Fixed questions are a list, not an agent: they cost nothing, never
+    # change, and can't wander off script. Pressing Enter skips one. With
+    # nobody at the keyboard, or nothing answered, the task goes in unchanged.
+    path = root / "agents" / name / "questions.md"
+    if not path.exists():
+        return ""
+    found = [re.match(r"\s*(?:[-*]|\d+[.)])\s+(.+)", line) for line in path.read_text().splitlines()]
+    questions = [match.group(1).strip() for match in found if match]
+    if not questions:
+        return ""
+
+    print(f"\nBefore {name} starts: {len(questions)} quick questions. Press Enter to skip one.")
+    asked, answered = [], False
+    for number, question in enumerate(questions, 1):
+        try:
+            answer = input(f"{number}. {question}\n> ").strip()
+        except EOFError:
+            return ""   # nobody at the keyboard
+        answered = answered or bool(answer)
+        asked.append(f"{number}. {question}\n   Jon: {answer or '(skipped)'}")
+    if not answered:
+        return ""
+    return "\n\nBefore this run, Jon answered these questions:\n" + "\n".join(asked)
+
+
 def run(name, agent, task, model, ask=ask_owner, root=ROOT):
     kitchen = {tool_name: tool["run"] for tool_name, tool in TOOLS.items()}
     ticket = run_agent(task, agent, model, kitchen, ask)
@@ -142,7 +176,10 @@ def main(argv=None, root=ROOT):
         print(f"Couldn't start: {problem}", file=sys.stderr)
         return 2
 
-    ticket, record, brief = run(args.agent, agent, args.task, model, root=root)
+    # Asked only once the agent and model are known to be good, so a typo
+    # never costs you three answers.
+    task = args.task + ask_questions(args.agent, root)
+    ticket, record, brief = run(args.agent, agent, task, model, root=root)
 
     print("\n--- Receipt ---")
     print(f"Status: {ticket['status']}  ({ticket['steps']} rounds, "
