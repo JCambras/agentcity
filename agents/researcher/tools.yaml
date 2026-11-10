@@ -1,0 +1,4 @@
+tools:
+  - name: fetch_page
+    purpose: Read the one public page Jon supplied for this call.
+    ask_first: true
