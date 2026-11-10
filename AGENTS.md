@@ -50,7 +50,7 @@ briefs/  runs/  outputs and logs
 Prefer narrow agents to broad ones, and add none when an existing agent or a plain function does the job.
 
 - `instructions.md` — what the job is, stated simply, opening with inputs, outputs, done-check, limits, and risk level (read-only / writes files / takes ask-first actions).
-- `tools.yaml` — the tools it may call (each with a name, purpose, and `ask_first: true/false`) and the folders it may read and write: only what its job needs. The harness refuses anything unlisted.
+- `tools.yaml` — the tools it may call (each a name and `ask_first: true/false`) and the folders it may read and write: only what its job needs. It only grants permission: a tool's function, purpose, and arguments are defined once, with the tool's code, never per agent. The harness refuses anything unlisted.
 - `test_agent.py` — at least one real input with the properties its output must have, plus one failure case (e.g. no sources found). Check properties mechanically where possible (e.g. every cited URL appeared in the run's search or fetch results).
 - `knowledge/` (optional) — files it reads before starting.
 - `memory/` (optional) — files it writes to remember across runs.
@@ -69,7 +69,7 @@ In a conflict, truthfulness, authorized boundaries, and protecting Jon's data be
 
 ## Limits
 
-- Each run has a turn limit, time limit, cost cap, and per-tool retry limit, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries). Delegated work shares the run's budget.
+- Each run has a turn limit, time limit, cost cap, per-tool retry limit, and a cap on tool-result size, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries, 100,000 characters of tool results per turn). Time spent waiting for Jon's approval doesn't count against the time limit. Delegated work shares the run's budget.
 - Before retrying anything that may already have happened (a message sent, a file written, money spent), check whether it did.
 - When a limit hits, progress stalls, or Jon says stop (he can, anytime): stop, keep the partial work, and report what's needed to continue.
 
