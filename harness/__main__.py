@@ -18,8 +18,13 @@
 #      add your answers to the task.
 #   5. Run the loop, asking you yes/no in Terminal whenever the agent wants a
 #      tool marked ask_first.
-#   6. Save the answer in briefs/ and the full record in runs/, then print
-#      a short receipt.
+#   6. Save the answer in briefs/ and the full record in runs/. If the
+#      agent's folder has a brief.html, also print the answer as a PDF.
+#   7. Print a short receipt.
+#
+# A second command prints a saved brief as a PDF again, for when you change
+# the template and don't want to pay for a new run:
+#   uv run python -m harness pdf pre-meeting briefs/<file>.md
 
 import argparse
 import json
@@ -35,6 +40,7 @@ from harness import config
 from harness.adapters.claude_format import MODELS as CLAUDE_MODELS, ClaudeFormat
 from harness.adapters.openai_format import MODELS as OPENAI_MODELS, OpenAIFormat
 from harness.loop import run_agent
+from harness.pdf import PdfError, make_pdf
 from harness.tools import TOOLS
 
 ROOT = Path(__file__).resolve().parent.parent   # the agentcity folder
@@ -106,35 +112,55 @@ def ask_owner(tool, arguments):
 def ask_questions(name, root=ROOT):
     # Some agents start by asking you a few fixed questions, kept in plain
     # text at agents/<name>/questions.md: every line that starts with a number
-    # or a dash is one question. Your answers ride along with the task, so the
-    # agent reads them exactly as it reads the task itself.
+    # or a dash is one question. Returns (question, answer) pairs.
     #
     # Fixed questions are a list, not an agent: they cost nothing, never
     # change, and can't wander off script. Pressing Enter skips one. With
-    # nobody at the keyboard, or nothing answered, the task goes in unchanged.
+    # nobody at the keyboard, or nothing answered, there are no pairs.
     path = root / "agents" / name / "questions.md"
     if not path.exists():
-        return ""
+        return []
     found = [re.match(r"\s*(?:[-*]|\d+[.)])\s+(.+)", line) for line in path.read_text().splitlines()]
     questions = [match.group(1).strip() for match in found if match]
     if not questions:
-        return ""
+        return []
 
     print(f"\nBefore {name} starts: {len(questions)} quick questions. Press Enter to skip one.")
-    asked, answered = [], False
+    answers = []
     for number, question in enumerate(questions, 1):
         try:
-            answer = input(f"{number}. {question}\n> ").strip()
+            answers.append((question, input(f"{number}. {question}\n> ").strip()))
         except EOFError:
-            return ""   # nobody at the keyboard
-        answered = answered or bool(answer)
-        asked.append(f"{number}. {question}\n   Jon: {answer or '(skipped)'}")
-    if not answered:
-        return ""
-    return "\n\nBefore this run, Jon answered these questions:\n" + "\n".join(asked)
+            return []   # nobody at the keyboard
+    return answers if any(answer for _, answer in answers) else []
 
 
-def run(name, agent, task, model, ask=ask_owner, root=ROOT):
+def with_answers(task, answers):
+    # Your answers ride along with the task, so the agent reads them exactly
+    # as it reads the task itself.
+    if not answers:
+        return task
+    lines = [f"{number}. {question}\n   Jon: {answer or '(skipped)'}" for number, (question, answer) in enumerate(answers, 1)]
+    return task + "\n\nBefore this run, Jon answered these questions:\n" + "\n".join(lines)
+
+
+def plate(name, brief, answers=(), root=ROOT):
+    # An agent whose folder has a brief.html gets its answer printed as a PDF
+    # with that template. Returns the PDF, or the reason there isn't one. A
+    # missing browser must never cost you a brief you already paid for.
+    template = root / "agents" / name / "brief.html"
+    if not template.exists():
+        return None, None
+    try:
+        return make_pdf(brief, template, answers, root), None
+    except PdfError as problem:
+        return None, str(problem)
+    except Exception as problem:
+        # Even a bug in the PDF step is only a missing PDF, never a lost run.
+        return None, f"the PDF step hit a problem it didn't expect ({type(problem).__name__}: {problem})"
+
+
+def run(name, agent, task, model, ask=ask_owner, root=ROOT, answers=()):
     kitchen = {tool_name: tool["run"] for tool_name, tool in TOOLS.items()}
     ticket = run_agent(task, agent, model, kitchen, ask)
 
@@ -143,7 +169,8 @@ def run(name, agent, task, model, ask=ask_owner, root=ROOT):
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     record = root / "runs" / f"{stamp}-{name}" / "ticket.json"
     record.parent.mkdir(parents=True, exist_ok=True)
-    details = {"agent": name, "task": task, "model": getattr(model, "model", None), **ticket}
+    details = {"agent": name, "task": task, "answers": [list(pair) for pair in answers],
+               "model": getattr(model, "model", None), **ticket}
     # default=str: a tool result Python can't write as JSON is saved as text
     # instead of crashing the run at the very end.
     record.write_text(json.dumps(details, indent=2, default=str))
@@ -157,15 +184,40 @@ def run(name, agent, task, model, ask=ask_owner, root=ROOT):
     return ticket, record, brief
 
 
+def print_again(agent, brief, root=ROOT):
+    # Print a saved brief as a PDF again. Your answers come from that run's
+    # record, which shares the brief's name.
+    brief = Path(brief) if Path(brief).is_absolute() else root / brief
+    if not brief.is_file():
+        print(f"Couldn't start: there's no brief at {brief}.", file=sys.stderr)
+        return 2
+    if not (root / "agents" / agent / "brief.html").exists():
+        print(f"Couldn't start: agents/{agent}/brief.html is missing, so {agent} has no PDF template.", file=sys.stderr)
+        return 2
+    record = root / "runs" / brief.stem / "ticket.json"
+    answers = json.loads(record.read_text()).get("answers", []) if record.exists() else []
+    pdf, problem = plate(agent, brief, answers, root)
+    if not pdf:
+        print(f"No PDF: {problem}.")
+        return 1
+    print(f"PDF: {pdf.relative_to(root) if pdf.is_relative_to(root) else pdf}")
+    return 0
+
+
 def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(prog="uv run python -m harness", description="Run an AgentCity agent.")
     commands = parser.add_subparsers(dest="command", required=True)
     run_command = commands.add_parser("run", help="Give an agent a task.")
-    run_command.add_argument("agent", help="the agent's folder name, like researcher")
+    run_command.add_argument("agent", help="the agent's folder name, like pre-meeting")
     run_command.add_argument("task", help="the task, in quotes")
     run_command.add_argument("--model", default=config.DEFAULT_MODEL,
                              help=f"which AI model to use (default: {config.DEFAULT_MODEL})")
+    pdf_command = commands.add_parser("pdf", help="Print a saved brief as a PDF again.")
+    pdf_command.add_argument("agent", help="the agent's folder name, like pre-meeting")
+    pdf_command.add_argument("brief", help="the saved brief, like briefs/2026-11-10_14-02-11-pre-meeting.md")
     args = parser.parse_args(argv)
+    if args.command == "pdf":
+        return print_again(args.agent, args.brief, root)
 
     # Your keys stay in .env on your Mac. Keys already set in Terminal win.
     load_dotenv(root / ".env")
@@ -177,15 +229,20 @@ def main(argv=None, root=ROOT):
         return 2
 
     # Asked only once the agent and model are known to be good, so a typo
-    # never costs you three answers.
-    task = args.task + ask_questions(args.agent, root)
-    ticket, record, brief = run(args.agent, agent, task, model, root=root)
+    # never costs you your answers.
+    answers = ask_questions(args.agent, root)
+    ticket, record, brief = run(args.agent, agent, with_answers(args.task, answers), model, root=root, answers=answers)
+    pdf, pdf_problem = plate(args.agent, brief, answers, root) if brief else (None, None)
 
     print("\n--- Receipt ---")
     print(f"Status: {ticket['status']}  ({ticket['steps']} rounds, "
           f"{ticket['seconds']} seconds, ${ticket['cost']:.4f})")
     if brief:
         print(f"Answer: {brief.relative_to(root)}")
+    if pdf:
+        print(f"PDF:    {pdf.relative_to(root)}")
+    if pdf_problem:
+        print(f"No PDF: {pdf_problem}. The brief is still saved as Markdown.")
     print(f"Record: {record.relative_to(root)}")
     print()
     print(ticket["text"])

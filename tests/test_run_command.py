@@ -103,4 +103,21 @@ def test_your_answers_to_an_agents_questions_reach_it(tmp_path, monkeypatch):
     def nobody_there(prompt):
         raise EOFError
     monkeypatch.setattr("builtins.input", nobody_there)
-    assert front_of_house.ask_questions("scout", tmp_path) == ""
+    assert front_of_house.ask_questions("scout", tmp_path) == []
+
+
+def test_a_run_survives_a_pdf_that_cant_be_made(tmp_path, monkeypatch, capsys):
+    # The PDF is the last step of a run you have already paid for. On a
+    # computer with no browser, the brief must still be saved and the receipt
+    # must say there is no PDF, instead of the run crashing at the finish line.
+    make_agent(tmp_path, "tools:\n  - name: fetch_page\n    purpose: Read company websites.\n    ask_first: true\n")
+    (tmp_path / "agents" / "scout" / "brief.html").write_text("<h1>{{title}}</h1>{{rest}}")
+    monkeypatch.setattr(front_of_house, "pick_model", lambda model_id: FakeModel())
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    monkeypatch.setattr("harness.pdf.BROWSERS", [])   # this computer has no browser
+
+    assert main(["run", "scout", "Research Acme"], root=tmp_path) == 0
+    [brief] = (tmp_path / "briefs").glob("*")   # the Markdown brief, and no half-made PDF
+    assert brief.suffix == ".md" and brief.read_text().startswith("Acme makes anvils.")
+    assert "No PDF" in capsys.readouterr().out
+

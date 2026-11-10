@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- The PDF template for the pre-meeting agent. harness/pdf.py fills in everything in double braces.
+     Left column: your answers, who you're meeting, what you asked to have checked, and the team-check line.
+     Right column: every other section of the brief, in the order the agent wrote them, then the sources. -->
+<html lang="en"><head><meta charset="utf-8">
+<!-- Nothing may load from outside this page: no scripts, no pictures, no web requests. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:">
+<title>{{title}}</title>
+<style>
+@font-face { font-family: "Plex Sans"; font-weight: 400; src: url({{file: vendor/ibm-plex/ibm-plex-sans-latin-400-normal.woff2}}) format("woff2"); }
+@font-face { font-family: "Plex Sans"; font-weight: 500; src: url({{file: vendor/ibm-plex/ibm-plex-sans-latin-500-normal.woff2}}) format("woff2"); }
+@font-face { font-family: "Plex Sans"; font-weight: 600; src: url({{file: vendor/ibm-plex/ibm-plex-sans-latin-600-normal.woff2}}) format("woff2"); }
+@font-face { font-family: "Plex Condensed"; font-weight: 600; src: url({{file: vendor/ibm-plex/ibm-plex-sans-condensed-latin-600-normal.woff2}}) format("woff2"); }
+@font-face { font-family: "Plex Mono"; font-weight: 400; src: url({{file: vendor/ibm-plex/ibm-plex-mono-latin-400-normal.woff2}}) format("woff2"); }
+@font-face { font-family: "Plex Mono"; font-weight: 500; src: url({{file: vendor/ibm-plex/ibm-plex-mono-latin-500-normal.woff2}}) format("woff2"); }
+
+:root { --navy: #0B1F3B; --ink: #18212B; --muted: #5B6777; --rule: #D5DBE4; --tint: #EEF2F7; --blue: #2456B8; --side: 2.25in; }
+@page {
+  size: 8.5in 11in; margin: 0.5in 0 0.62in 0;
+  @bottom-left { content: "Pre-meeting brief · Cambras Technologies"; font: 400 6.9pt "Plex Mono", monospace; color: #5B6777; padding: 0 0 0.24in 0.5in; vertical-align: bottom; }
+  @bottom-right { content: counter(page) " of " counter(pages); font: 400 6.9pt "Plex Mono", monospace; color: #5B6777; padding: 0 0.5in 0.24in 0; vertical-align: bottom; }
+}
+@page :first { margin-top: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+/* The tinted left column runs down every page. */
+html { background: linear-gradient(to right, var(--tint) var(--side), #fff var(--side)); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: "Plex Sans", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 9pt; line-height: 1.43; }
+
+header { background: var(--navy); color: #fff; padding: 0.3in 0.5in 0.26in; display: flex; justify-content: space-between; align-items: flex-end; gap: 0.3in; }
+.eyebrow { font: 500 7.6pt "Plex Mono", monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #9FB4D4; }
+h1 { font: 600 25pt/1.05 "Plex Condensed", "Arial Narrow", sans-serif; margin-top: 6pt; }
+.when { text-align: right; font: 500 8.2pt/1.5 "Plex Mono", monospace; color: #D7E1F0; white-space: nowrap; }
+.note { background: #F3C969; color: var(--navy); padding: 6pt 0.5in; font-weight: 500; }
+.note:empty { display: none; }
+
+aside { float: left; width: var(--side); padding: 0.26in 0.24in 0 0.5in; }
+main { margin-left: var(--side); padding: 0.26in 0.5in 0 0.34in; }
+section { margin-bottom: 0.15in; }
+h2 { font: 500 7.4pt "Plex Mono", monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue); padding-bottom: 3pt; border-bottom: 0.75pt solid var(--rule); margin-bottom: 5pt; break-after: avoid; }
+aside h2 { border-color: #C3CFDF; }
+p + p, ul + p, ol + p, p + ul, p + ol { margin-top: 6pt; }
+ul { list-style: none; display: grid; gap: 3.5pt; }
+ul li { padding-left: 9pt; position: relative; }
+ul li::before { content: ""; position: absolute; left: 0; top: 5.2pt; width: 3.6pt; height: 3.6pt; border-radius: 50%; background: var(--navy); }
+strong { font-weight: 600; }
+q { quotes: "“" "”"; color: #46546A; font-style: italic; }
+sup { font: 500 6.4pt "Plex Mono", monospace; color: var(--blue); vertical-align: 3pt; margin-left: 1pt; }
+.read { font: 500 6.9pt "Plex Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); margin-right: 3pt; }
+a { color: inherit; text-decoration: none; }
+
+/* The left column */
+aside section { font-size: 8.5pt; line-height: 1.38; }
+.answers:not(:has(.answer)) { display: none; }
+.answer { margin-bottom: 6pt; }
+.answer span { display: block; font: 500 7.4pt "Plex Sans", sans-serif; color: var(--muted); }
+aside .item { margin-bottom: 7pt; break-inside: avoid; }
+aside h3 { font: 600 11pt/1.15 "Plex Condensed", sans-serif; margin-bottom: 1.5pt; }
+
+/* The right column */
+section[data-name="in-short"] p { font-size: 10.6pt; line-height: 1.42; }
+main .items { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; }
+main .item { border: 0.75pt solid var(--rule); border-radius: 3pt; padding: 6.5pt 8pt 7pt; font-size: 8.4pt; line-height: 1.36; break-inside: avoid; }
+main .item p + p { margin-top: 3pt; }
+main .item p:last-child:not(:first-of-type) { color: var(--muted); }
+main h3 { font: 600 10.6pt/1.16 "Plex Condensed", sans-serif; margin-bottom: 3pt; }
+section[data-name="questions-to-ask"] { break-inside: avoid; }
+section[data-name="questions-to-ask"] ol { list-style: none; counter-reset: n; display: grid; gap: 4.2pt; }
+section[data-name="questions-to-ask"] li { counter-increment: n; padding-left: 17pt; position: relative; font-size: 9.8pt; line-height: 1.34; }
+section[data-name="questions-to-ask"] li::before { content: counter(n); position: absolute; left: 0; top: -0.5pt; font: 600 12.5pt/1.05 "Plex Condensed", sans-serif; color: var(--blue); }
+section[data-name="what-would-make-this-call-a-success"] { background: var(--navy); color: #fff; border-radius: 3pt; padding: 8.5pt 11pt 9pt; font-size: 9.8pt; line-height: 1.4; break-inside: avoid; }
+section[data-name="what-would-make-this-call-a-success"] h2 { color: #9FB4D4; border-color: #2C4467; }
+/* Sources: small, two to a row, kept together on one page. */
+section[data-name="sources"] { font: 400 6.7pt/1.5 "Plex Mono", monospace; color: var(--muted); overflow-wrap: anywhere; break-inside: avoid; }
+section[data-name="sources"] ol { list-style: none; counter-reset: n; columns: 2; column-gap: 14pt; }
+section[data-name="sources"] li { counter-increment: n; padding-left: 14pt; position: relative; break-inside: avoid; }
+section[data-name="sources"] li::before { content: counter(n); position: absolute; left: 0; color: var(--blue); font-weight: 500; }
+/* The team-check line is about the run, not the meeting, so it sits quietly in the left column. */
+.team { font: 400 6.6pt/1.5 "Plex Mono", monospace; color: var(--muted); break-inside: avoid; }
+.team:empty { display: none; }
+</style></head>
+<body>
+<header>
+  <div><div class="eyebrow">Pre-meeting brief</div><h1>{{title}}</h1></div>
+  <div class="when">Prepared {{date}}<br>Cambras Technologies</div>
+</header>
+<div class="note">{{note}}</div>
+<aside>
+  <section class="answers"><h2>Your answers</h2>{{answers}}</section>
+  {{section: Who you're meeting}}
+  {{section: What you asked me to check}}
+  <p class="team">{{team check}}</p>
+</aside>
+<main>
+  {{rest}}
+  {{section: Sources}}
+</main>
+</body></html>
