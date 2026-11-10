@@ -10,3 +10,8 @@ MAX_STEPS = 25      # rounds of "ask the model, run the tools it wants"
 MAX_SECONDS = 350   # wall-clock time for the whole run
 MAX_COST = 2.00     # dollars, as counted by the model adapter
 MAX_RETRIES = 2     # retries for a failed model call (rate limit, outage)
+
+# The brain a run uses unless you pick another with --model. Sonnet is a
+# middle ground: much cheaper than Opus, stronger than Haiku. Any model
+# listed in harness/adapters/ works.
+DEFAULT_MODEL = "claude-sonnet-5-5"

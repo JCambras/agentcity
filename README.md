@@ -16,10 +16,12 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
 - [x] Claude adapter, [harness/adapters/claude_format.py](harness/adapters/claude_format.py) (tested against a fake server only, no real model yet)
 - [x] Install command (`uv sync`) (worked in a coding agent's workspace, not yet on your Mac)
-- [ ] Adding your API keys (a `.env` file)
+- [x] Adding your API keys (a `.env` file, see below) (not yet tried with real keys)
 - [x] Free setup check (`uv run pytest`)
+- [x] House rules every agent reads first, [agents/_shared.md](agents/_shared.md)
+- [x] Page-reading tool, [harness/tools.py](harness/tools.py) (read a real page in a coding agent's workspace; search isn't built yet)
+- [x] Run command (`uv run python -m harness run <agent> "<task>"`) (worked end to end with a stand-in for the AI, no real model yet)
 - [ ] Researcher agent
-- [ ] Run command (`uv run python -m harness run researcher "..."`)
 
 **Next milestone:** a researcher agent that investigates a real opportunity, cites sources you can check, and handles common failures. No second agent gets built until you've run the researcher from this README without help.
 
@@ -28,7 +30,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 1. You give an agent a task.
 2. The loop sends the task to the model you picked for this run: Claude, OpenAI or Grok.
 3. The model either answers or asks to use a tool. The loop checks the agent's permissions, then runs the tool or asks you first, and passes the result back to the model.
-4. This repeats until the model finishes or a limit hits. The limits are rounds, time and money.
+4. This repeats until the model finishes or a limit hits. The limits are rounds, time and money. On the last round a limit allows, the loop tells the model it's the last call, so it answers with what it has instead of being cut off mid-task.
 5. You get the result or a reason it stopped, plus a record of every step.
 
 The loop explains itself in comments, kitchen analogy and all: [harness/loop.py](harness/loop.py).
@@ -60,12 +62,16 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    uv --version
    ```
    If it worked, you'll see `uv` and a version number. If you see `command not found`, you're still in the old window. Open a new one.
-3. **Get the code.** The repo is private, so use GitHub Desktop. Install it from [desktop.github.com](https://desktop.github.com), sign in with your GitHub account, then File → Clone Repository → `JCambras/agentcity`. By default it lands in Documents → GitHub → agentcity.
+3. **Get the code.** In Terminal, paste this. It puts the code in your `github` folder, next to your other projects:
+   ```
+   git clone https://github.com/JCambras/agentcity.git ~/github/agentcity
+   ```
+   If it asks for a username or password, press Ctrl+C and use GitHub Desktop instead: File → Clone Repository → `JCambras/agentcity`, with the local path set to your `github` folder.
 4. **Set up an API account for at least one brain:** Anthropic Console, OpenAI Platform, or xAI. Each needs billing turned on. A Claude Pro, ChatGPT Plus or X Premium subscription is **not** an API account. With only a subscription, your key will fail.
 5. **Set a monthly spend limit** on each provider's website. The loop aims to stop a run at $2. It stops before any call it expects to go over, but that's a forecast, so a run can still overshoot a little. The provider's limit is your real safety net.
 6. **Install and check.** In Terminal, go to the folder and install:
    ```
-   cd ~/Documents/GitHub/agentcity
+   cd ~/github/agentcity
    ```
    ```
    uv sync
@@ -76,12 +82,41 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
-The suite currently has 32 checks: 11 for the loop's permissions and stopping
-rules, 12 for the OpenAI and Grok adapter, and 9 for the Claude adapter. The
-adapter checks cover each one's conversation, failure handling, and costs.
-They use fake model replies and need no API keys. They do not prove a real
-provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to
-justify additions and remove duplication whenever they change tests.
+The suite currently has 39 checks: 12 for the loop's permissions and stopping
+rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 3 for
+the run command, and 3 for the page-reading tool. They use fake model replies
+and a fake web, and need no API keys. They do not prove a real provider will
+work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
+additions and remove duplication whenever they change tests.
+
+## Adding your API keys (one time)
+
+Your keys live in a file called `.env` that stays on your Mac. Git never uploads it.
+
+1. In Terminal, in the agentcity folder, make your own copy of the example file and open it:
+   ```
+   cp .env.example .env
+   ```
+   ```
+   open -e .env
+   ```
+2. Replace each fake value with your real key from that company's website. Delete the lines for companies you don't use.
+3. Save and close.
+
+Never paste a key into a chat, an email, or any other file.
+
+## Running an agent
+
+```
+uv run python -m harness run researcher "Research Acme Corp"
+```
+
+- The agent's name comes first, then the task in quotes.
+- It uses Claude Sonnet unless you pick another model, like `--model claude-haiku-5-5` or `--model gpt-6.1-sol`. A wrong name lists the real choices.
+- When the agent wants to use a tool marked ask-first, Terminal shows exactly what it wants to do and waits. Type `y` to allow it. Anything else, even just pressing Enter, means no.
+- At the end you get a receipt: done or stopped, rounds, time and cost. The answer is saved in `briefs/` and the full record of every step in `runs/`. Both stay on your Mac.
+
+There's no researcher yet, so for now this prints `Couldn't start: There's no agent named 'researcher'`.
 
 ## How a run ends
 
@@ -93,8 +128,9 @@ Every run ends one of three ways.
 
 | Message | What it means | What to do |
 |---|---|---|
+| `Couldn't start: ...` | A typo in the agent or model name, or a missing key, caught before anything ran | Fix what the message names |
 | `Tools not available: [...]` | The agent lists a tool the harness doesn't have | It's a bug. Give it to your coding agent. |
-| `Time budget exhausted.` `Cost budget exhausted.` `Cost budget nearly exhausted: ...` `Maximum steps reached.` | The run hit a limit, or the next call would have pushed it over | Narrow the task, or raise the limit in `harness/config.py` |
+| `Time budget exhausted.` `Cost budget exhausted.` `Cost budget nearly exhausted: ...` `Time budget nearly exhausted: ...` `Maximum steps reached.` | The run hit a limit, or the next round would have pushed it over. If the model asked for tools after its last call, they were skipped. | Narrow the task, or raise the limit in `harness/config.py` |
 | `Model call failed: ...` | The AI company's API refused the call or broke | Check the key, the billing, and the model name |
 | `Unexpected model response: ...` | The adapter got a reply it didn't understand | It's a bug. Give it to your coding agent. |
 | `The model adapter didn't report the call's cost.` | The adapter forgot the price tag, so the run stopped before it could overspend | It's a bug. Give it to your coding agent. |
@@ -108,18 +144,33 @@ Every run ends one of three ways.
 | `AGENTS.md` | Rules for coding agents | Yes, carefully. Every session loads it. |
 | `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
 | `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
+| `agents/_shared.md` | House rules every agent reads before its own job | Yes. It's plain English. |
+| `agents/<name>/` | One folder per agent. None yet: the researcher comes first. | Yes, with care: its `tools.yaml` is its permissions |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
-| `harness/config.py` | The run limits: rounds, seconds, dollars | Yes. This is where you raise or lower a limit. |
+| `harness/__main__.py` | The run command | Same as the loop |
+| `harness/tools.py` | The tools agents can use | Same as the loop |
+| `harness/config.py` | The run limits (rounds, seconds, dollars) and the default model | Yes. This is where you raise or lower a limit. |
 | `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
 | `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
 | `tests/AGENTS.md` | Rules for deciding which tests earn their place | Yes. Coding agents read it before changing tests. |
+| `.env.example` | Shows which keys go in `.env`, with fake values | Leave it alone. Never put real keys here. |
+| `.env` | Your real keys. Stays on your Mac. | Yes, only you |
+| `briefs/` | Agents' finished answers | Read them. They stay on your Mac. |
+| `runs/` | The full record of every run | Read them. They stay on your Mac. |
 | `pyproject.toml`, `uv.lock` | The project's library list, and the exact versions installed | Leave them to uv |
 
-`agents/`, `runs/` and `briefs/` will appear as the researcher gets built, and you'll create `.env` yourself when it's time for keys. This table grows as they do.
+`briefs/` and `runs/` appear after your first run. They and `.env` are kept off GitHub by `.gitignore`.
 
 ## Getting updates
 
-After you merge a branch on GitHub, bring it to your Mac in GitHub Desktop: click **Fetch origin**. When the button changes to **Pull origin**, click it again.
+After you merge a branch on GitHub, bring it to your Mac. In Terminal:
+```
+cd ~/github/agentcity
+```
+```
+git pull
+```
+Then run `uv run pytest` to check everything still passes.
 
 ## How we build
 

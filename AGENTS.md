@@ -69,9 +69,9 @@ In a conflict, truthfulness, authorized boundaries, and protecting Jon's data be
 
 ## Limits
 
-- Each run has a turn limit, time limit, cost cap, and per-tool retry limit, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries). Delegated work shares the run's budget.
+- Each run has a turn limit, time limit, cost cap, and a retry limit for failed model calls, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries). Tool retries are limited only by the house rules so far; enforce them in code if a live run shows an agent stuck retrying. Delegated work shares the run's budget.
 - Before retrying anything that may already have happened (a message sent, a file written, money spent), check whether it did.
-- When a limit hits, progress stalls, or Jon says stop (he can, anytime): stop, keep the partial work, and report what's needed to continue.
+- When a limit hits, progress stalls, or Jon says stop (he can, anytime): stop, keep the partial work, and report what's needed to continue. The loop tells an agent when a round is its last, so it can write that report.
 
 ## Definition of done
 

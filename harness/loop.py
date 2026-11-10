@@ -31,6 +31,12 @@ import time
 
 from harness import config
 
+# What the chef is told on the last round a budget allows.
+LAST_CALL = ("Last call: this is your final round, and there is no budget for another. "
+             "Write your complete answer now, from what you have already learned. "
+             "Do not ask for any tools; nothing could run them. "
+             "Say what is unfinished and what you would need to continue.")
+
 
 def default_policy(agent, task, name, arguments):
     # THE PERMISSION DESK
@@ -55,7 +61,7 @@ def run_agent(task, agent, model, tools, request_approval,
         {"role": "user", "content": task},
     ]
     allowed_tools = agent["tools"]
-    step, started, spent, last_cost = 0, time.monotonic(), 0.0, 0.0
+    step, started, spent, last_cost, last_round = 0, time.monotonic(), 0.0, 0.0, 0.0
 
     def finish(status, text):
         return {"status": status, "text": text, "steps": step,
@@ -88,6 +94,23 @@ def run_agent(task, agent, model, tools, request_approval,
             return finish("stopped", "Cost budget exhausted.")
         if spent + last_cost > max_cost:
             return finish("stopped", "Cost budget nearly exhausted: the next call would likely go over.")
+
+        # LAST CALL
+        # The chef can't see the meters. If no budget is left for another
+        # round like the last one, say so now, so it plates what it has
+        # instead of starting a dish it can't finish.
+
+        round_started = time.monotonic()
+        if step == max_steps:
+            last_call = "Maximum steps reached."
+        elif spent + 2 * last_cost > max_cost:
+            last_call = "Cost budget nearly exhausted: the next call would likely go over."
+        elif seconds_left < 2 * last_round:
+            last_call = "Time budget nearly exhausted: the next round would likely go over."
+        else:
+            last_call = None
+        if last_call:
+            messages.append({"role": "user", "content": LAST_CALL})
 
         # STEP 5: ASK THE CHEF WHAT TO DO
         # If the model itself fails (outage, rate limit), stop cleanly. A
@@ -123,15 +146,17 @@ def run_agent(task, agent, model, tools, request_approval,
         # STEP 7: WORK THROUGH THE BATCH
         # Every requested call gets a result in the history, even when the
         # kitchen is halting, so the transcript stays complete and replayable.
+        # A chef that asks for tools on the last call gets none run: nothing
+        # could use the results, so the kitchen closes for the budget reason.
 
-        halt = None
+        halt = last_call
 
         for call in calls:
             name, arguments = call["name"], call.get("arguments") or {}
             decision = None if halt else policy(agent, task, name, arguments)
 
             if halt:
-                outcome, result = "skipped", "Not run: an earlier call in this batch was blocked."
+                outcome, result = "skipped", f"Not run: {halt}"
 
             # STEP 8: ASK THE OWNER, IF THE PERMISSION DESK SAYS SO
             # A refusal goes back to the chef as information, not as a shutdown.
@@ -163,6 +188,7 @@ def run_agent(task, agent, model, tools, request_approval,
 
         if halt:
             return finish("stopped", halt)
+        last_round = time.monotonic() - round_started
 
     # STEP 11: CLOSE THE KITCHEN
     # Prevent an agent from running indefinitely.
