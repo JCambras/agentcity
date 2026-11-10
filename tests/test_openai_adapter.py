@@ -14,6 +14,9 @@ from harness.adapters.openai_format import OpenAIFormat
 from harness.loop import run_agent
 
 
+TIMED_OUT = "the provider never answers"  # put this in a script to make a call time out
+
+
 def fake_server(*replies):
     # Returns (client, requests): a real OpenAI client wired to a fake server
     # that hands out `replies` in order, and the list of requests it received.
@@ -22,7 +25,12 @@ def fake_server(*replies):
     def handle(request):
         requests.append(json.loads(request.content))
         requests[-1]["_timeout"] = request.extensions["timeout"]["read"]
-        return httpx2.Response(200, json=queue.pop(0))
+        reply = queue.pop(0)
+        if reply is TIMED_OUT:
+            raise httpx2.ReadTimeout("timed out", request=request)
+        if isinstance(reply, httpx2.Response):
+            return reply  # a scripted failure, such as "overloaded"
+        return httpx2.Response(200, json=reply)
 
     client = OpenAI(api_key="fake", http_client=httpx2.Client(transport=httpx2.MockTransport(handle)))
     return client, requests
@@ -52,12 +60,19 @@ def reasoning(sealed):
     return {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": sealed}
 
 
-AGENT = {"instructions": "You are a researcher.",
-         "tools": {"search": {"purpose": "Search the web.", "ask_first": False,
-                              "parameters": {"type": "object",
-                                             "properties": {"query": {"type": "string"}},
-                                             "required": ["query"]}}}}
-TOOLS = {"search": lambda query: [{"title": "Acme", "url": f"https://acme.example/{query}"}]}
+AGENT = {"instructions": "You are a researcher.", "tools": {"search": {"ask_first": False}}}
+
+
+def search_tool(run):
+    # The search tool as the kitchen stocks it. Tests swap in different
+    # functions; the description and arguments stay the same.
+    return {"search": {"run": run, "purpose": "Search the web.",
+                       "parameters": {"type": "object",
+                                      "properties": {"query": {"type": "string"}},
+                                      "required": ["query"]}}}
+
+
+TOOLS = search_tool(lambda query: [{"title": "Acme", "url": f"https://acme.example/{query}"}])
 
 
 def run(client, tools=TOOLS, model="gpt-6.1-sol", **limits):
@@ -119,7 +134,7 @@ def test_failing_tool_goes_back_to_the_model():
         raise TimeoutError("search service down")
     client, requests = fake_server(api_reply([function_call("search", '{"query": "x"}')]),
                                    api_reply([text("Search is down; I couldn't check.")]))
-    ticket = run(client, tools={"search": broken_search})
+    ticket = run(client, tools=search_tool(broken_search))
     assert ticket["status"] == "done"
     assert ticket["messages"][3]["outcome"] == "failed"
     assert "search service down" in requests[1]["input"][2]["output"]
@@ -130,7 +145,7 @@ def test_failing_tool_goes_back_to_the_model():
 def test_garbled_arguments_stop_before_any_tool_runs():
     ran = []
     client, _ = fake_server(api_reply([function_call("search", "{not json")]))
-    ticket = run(client, tools={"search": lambda query: ran.append(query)})
+    ticket = run(client, tools=search_tool(lambda query: ran.append(query)))
     assert ticket["status"] == "stopped" and "garbled arguments" in ticket["text"]
     assert ran == []
     assert ticket["cost"] == pytest.approx(0.0045)
@@ -148,6 +163,17 @@ def test_unfinished_reply_stops_and_counts_cost(status):
     assert ticket["cost"] == pytest.approx(0.0045)
     if status == "failed":
         assert "boom" in ticket["text"]
+
+
+def test_quick_failure_is_retried():
+    # The retry rules are shared with the Claude adapter and tested there.
+    # This checks the one thing that's separate: this adapter is wired to
+    # OpenAI's own error types, so a rate limit is recognized as retryable.
+    rate_limited = httpx2.Response(429, headers={"retry-after": "0"},
+                                   json={"error": {"type": "rate_limit_error", "message": "Slow down"}})
+    client, requests = fake_server(rate_limited, api_reply([text("Jane Doe runs Acme.")]))
+    ticket = run(client, max_seconds=30)
+    assert ticket["status"] == "done" and len(requests) == 2
 
 
 def test_missing_usage_stops_instead_of_counting_zero():

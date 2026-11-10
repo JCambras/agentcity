@@ -18,9 +18,11 @@
 #
 # What the loop sends us (see loop.py):
 #   messages      - the conversation so far, in the house format
-#   allowed_tools - {tool name: settings}. Settings may include "purpose"
-#                   (what the tool does, shown to the model) and "parameters"
-#                   (a JSON Schema for its arguments).
+#   offered_tools - {tool name: {"purpose": ..., "parameters": ...}} for the
+#                   tools on this agent's badge. "purpose" is what the tool
+#                   does, shown to the model. "parameters" is a JSON Schema
+#                   for its arguments. The loop has already checked both
+#                   are there, so nothing here guesses at a missing one.
 #
 # What we send back:
 #   {"type": "final", "text": "...",  "cost": 0.01, "blocks": [...]}
@@ -32,12 +34,12 @@
 # is on purpose: if one adapter were ever handed the other's history, it
 # would fail loudly on the missing key instead of sending gibberish.
 
-import json
 import os
 
+import anthropic
 from anthropic import Anthropic
 
-from harness import config
+from harness.adapters.retry import call_within
 
 # Every Claude model we can use, and what it costs.
 # Prices are dollars per 1 million tokens: (input, output).
@@ -90,12 +92,10 @@ class ClaudeFormat:
             api_key = os.environ.get("ANTHROPIC_API_KEY")
             if not api_key:
                 raise RuntimeError("ANTHROPIC_API_KEY isn't set, so there's no way to reach Claude.")
-            # The SDK retries rate limits and outages on its own, up to the
-            # limit in config.py.
-            client = Anthropic(api_key=api_key, max_retries=config.MAX_RETRIES)
+            client = Anthropic(api_key=api_key)
         self.client = client
 
-    def reply(self, messages, allowed_tools, seconds_left):
+    def reply(self, messages, offered_tools, seconds_left):
         instructions, conversation = translate_messages(messages)
         request = {
             "model": self.model,
@@ -114,14 +114,15 @@ class ClaudeFormat:
         # a copy for us to pick up later, so there's no "store" switch to turn off.
         if instructions is not None:
             request["system"] = instructions
-        if allowed_tools:
-            request["tools"] = translate_tools(allowed_tools)
+        if offered_tools:
+            request["tools"] = translate_tools(offered_tools)
 
-        # The loop owns the clock. The first try and each retry get an equal
-        # share of the time left, so together they can't run past the
-        # run's deadline.
-        per_try = seconds_left / (config.MAX_RETRIES + 1)
-        response = self.client.with_options(timeout=per_try).messages.create(**request)
+        # The loop owns the clock. Each try may use all the time that's
+        # left, quick failures are retried, and a timeout is not (see
+        # retry.py). The SDK's own retries are switched off (max_retries=0)
+        # so the two don't stack.
+        response = call_within(seconds_left, anthropic, lambda timeout: self.client.with_options(
+            timeout=timeout, max_retries=0).messages.create(**request))
 
         # Count the money first. A reply that was cut off, refused, or came
         # back garbled was still billed, and it must count against the
@@ -196,7 +197,7 @@ def translate_messages(messages):
             conversation[-1]["content"].append({
                 "type": "tool_result",
                 "tool_use_id": message["tool_call_id"],
-                "content": as_text(message["content"]),
+                "content": message["content"],  # already text; the loop saw to that
                 # Claude lets us flag a result as an error: the tool failed,
                 # or Jon said no, or it never ran. The text says which.
                 "is_error": message["outcome"] != "ok",
@@ -206,13 +207,12 @@ def translate_messages(messages):
     return instructions, conversation
 
 
-def translate_tools(allowed_tools):
-    # Describe each tool the way Claude expects. A tool with no
-    # "parameters" takes no arguments.
+def translate_tools(offered_tools):
+    # Describe each tool the way Claude expects.
     return [{"name": name,
-             "description": settings.get("purpose", ""),
-             "input_schema": settings.get("parameters", {"type": "object", "properties": {}})}
-            for name, settings in allowed_tools.items()]
+             "description": settings["purpose"],
+             "input_schema": settings["parameters"]}
+            for name, settings in offered_tools.items()]
 
 
 def check_arguments(block):
@@ -253,10 +253,3 @@ def cost_of(model, usage):
                + written_other * price_in * CACHE_WRITE_1_HOUR
                + tokens_out * price_out)
     return dollars / 1_000_000
-
-
-def as_text(result):
-    # Tools return Python values. Claude wants text.
-    if isinstance(result, str):
-        return result
-    return json.dumps(result, default=str)

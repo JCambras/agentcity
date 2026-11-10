@@ -10,7 +10,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 ## What works right now
 
-*Last updated: 2026-10-21.* If a command fails, check this list first. The thing you tried may not be built yet.
+*Last updated: 2026-11-10.* If a command fails, check this list first. The thing you tried may not be built yet.
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
@@ -30,7 +30,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 1. You give an agent a task.
 2. The loop sends the task to the model you picked for this run: Claude, OpenAI or Grok.
 3. The model either answers or asks to use a tool. The loop checks the agent's permissions, then runs the tool or asks you first, and passes the result back to the model.
-4. This repeats until the model finishes or a limit hits. The limits are rounds, time and money. On the last round a limit allows, the loop tells the model it's the last call, so it answers with what it has instead of being cut off mid-task.
+4. This repeats until the model finishes or a limit hits. The limits are rounds, time and money. On the last round a limit allows, the loop tells the model it's the last call, so it answers with what it has instead of being cut off mid-task. Time you spend deciding on an approval doesn't count, and an oversized tool result (a giant web page, say) is cut down before the model pays to read it.
 5. You get the result or a reason it stopped, plus a record of every step.
 
 The loop explains itself in comments, kitchen analogy and all: [harness/loop.py](harness/loop.py).
@@ -82,8 +82,8 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    ```
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 
-The suite currently has 39 checks: 12 for the loop's permissions and stopping
-rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 3 for
+The suite currently has 45 checks: 15 for the loop's permissions and stopping
+rules, 13 for the OpenAI and Grok adapter, 11 for the Claude adapter, 3 for
 the run command, and 3 for the page-reading tool. They use fake model replies
 and a fake web, and need no API keys. They do not prove a real provider will
 work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
@@ -130,7 +130,9 @@ Every run ends one of three ways.
 |---|---|---|
 | `Couldn't start: ...` | A typo in the agent or model name, or a missing key, caught before anything ran | Fix what the message names |
 | `Tools not available: [...]` | The agent lists a tool the harness doesn't have | It's a bug. Give it to your coding agent. |
+| `Tools missing a run function, purpose or parameters: [...]` | A tool exists but isn't fully described, so the model couldn't be told how to use it | It's a bug. Give it to your coding agent. |
 | `Time budget exhausted.` `Cost budget exhausted.` `Cost budget nearly exhausted: ...` `Time budget nearly exhausted: ...` `Maximum steps reached.` | The run hit a limit, or the next round would have pushed it over. If the model asked for tools after its last call, they were skipped. | Narrow the task, or raise the limit in `harness/config.py` |
+| `Time budget exhausted: <tool> was still running.` | Time ran out while a tool was mid-job, and the loop stopped waiting for it | The tool may still have finished. Check before running the task again, especially if it sends or writes something. |
 | `Model call failed: ...` | The AI company's API refused the call or broke | Check the key, the billing, and the model name |
 | `Unexpected model response: ...` | The adapter got a reply it didn't understand | It's a bug. Give it to your coding agent. |
 | `The model adapter didn't report the call's cost.` | The adapter forgot the price tag, so the run stopped before it could overspend | It's a bug. Give it to your coding agent. |
@@ -148,9 +150,9 @@ Every run ends one of three ways.
 | `agents/<name>/` | One folder per agent. None yet: the researcher comes first. | Yes, with care: its `tools.yaml` is its permissions |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
 | `harness/__main__.py` | The run command | Same as the loop |
-| `harness/tools.py` | The tools agents can use | Same as the loop |
-| `harness/config.py` | The run limits (rounds, seconds, dollars) and the default model | Yes. This is where you raise or lower a limit. |
-| `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
+| `harness/tools.py` | The tools agents can use: what each does and the arguments it takes | Same as the loop |
+| `harness/config.py` | The run limits (rounds, seconds, dollars, and how much tool output the model is sent) and the default model | Yes. This is where you raise or lower a limit. |
+| `harness/adapters/` | Translators between the loop and each AI company's API, plus the shared retry rules | Same as the loop |
 | `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
 | `tests/AGENTS.md` | Rules for deciding which tests earn their place | Yes. Coding agents read it before changing tests. |
 | `.env.example` | Shows which keys go in `.env`, with fake values | Leave it alone. Never put real keys here. |

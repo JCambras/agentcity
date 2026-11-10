@@ -54,21 +54,26 @@ def load_agent(name, root=ROOT):
     rules = (root / "agents" / "_shared.md").read_text().strip()
     job = (folder / "instructions.md").read_text().strip()
 
-    # The badge: which tools this agent may use, why, and whether to ask
-    # first. The tool's own instruction card ("parameters") comes from
-    # harness/tools.py, so it can't drift from the tool's actual code.
+    # The badge: which tools this agent may use, and whether to ask first.
+    # That's all it says. What a tool does and what it must be handed is
+    # written once, in harness/tools.py, and the loop attaches it.
     # A tool missing from tools.py is kept on the badge anyway: the loop then
     # refuses to start, which is the clearest way to report it.
     badge = yaml.safe_load((folder / "tools.yaml").read_text()) or {}
     tools = {}
     for entry in badge.get("tools") or []:
-        if "name" not in entry or "purpose" not in entry:
-            raise SetupError(f"Every tool in agents/{name}/tools.yaml needs a name and a purpose: {entry}")
-        settings = {"purpose": entry["purpose"]}
+        if "name" not in entry:
+            raise SetupError(f"Every tool in agents/{name}/tools.yaml needs a name: {entry}")
+        # This file is the agent's permissions, so a setting it doesn't
+        # recognize is a mistake to report, not something to skip quietly.
+        unknown = sorted(set(entry) - {"name", "ask_first"})
+        if unknown:
+            raise SetupError(f"agents/{name}/tools.yaml: {entry['name']} has settings that don't belong there: "
+                             f"{unknown}. A tool takes only a name and ask_first; what the tool does is "
+                             "written in harness/tools.py.")
+        settings = {}
         if "ask_first" in entry:
             settings["ask_first"] = entry["ask_first"]   # left out = ask (the loop's safe default)
-        if entry["name"] in TOOLS:
-            settings["parameters"] = TOOLS[entry["name"]]["parameters"]
         tools[entry["name"]] = settings
 
     # Models don't know what day it is. Without this, an agent can't tell a
@@ -101,8 +106,7 @@ def ask_owner(tool, arguments):
 
 
 def run(name, agent, task, model, ask=ask_owner, root=ROOT):
-    kitchen = {tool_name: tool["run"] for tool_name, tool in TOOLS.items()}
-    ticket = run_agent(task, agent, model, kitchen, ask)
+    ticket = run_agent(task, agent, model, TOOLS, ask)
 
     # Save the full record of the run, even when it stopped early: it's the
     # receipt, and the partial work lives in it.

@@ -16,9 +16,11 @@
 #
 # What the loop sends us (see loop.py):
 #   messages      - the conversation so far, in the house format
-#   allowed_tools - {tool name: settings}. Settings may include "purpose"
-#                   (what the tool does, shown to the model) and "parameters"
-#                   (a JSON Schema for its arguments).
+#   offered_tools - {tool name: {"purpose": ..., "parameters": ...}} for the
+#                   tools on this agent's badge. "purpose" is what the tool
+#                   does, shown to the model. "parameters" is a JSON Schema
+#                   for its arguments. The loop has already checked both
+#                   are there, so nothing here guesses at a missing one.
 #
 # What we send back:
 #   {"type": "final", "text": "...",  "cost": 0.01, "items": [...]}
@@ -30,9 +32,10 @@
 import json
 import os
 
+import openai
 from openai import OpenAI
 
-from harness import config
+from harness.adapters.retry import call_within
 
 # Every model we can use: who serves it, and what it costs.
 # Prices are dollars per 1 million tokens: (input, output).
@@ -94,13 +97,10 @@ class OpenAIFormat:
             api_key = os.environ.get(settings["key"])
             if not api_key:
                 raise RuntimeError(f"{settings['key']} isn't set, so there's no way to reach {provider}.")
-            # The SDK retries rate limits and outages on its own, up to the
-            # limit in config.py.
-            client = OpenAI(api_key=api_key, base_url=settings["base_url"],
-                            max_retries=config.MAX_RETRIES)
+            client = OpenAI(api_key=api_key, base_url=settings["base_url"])
         self.client = client
 
-    def reply(self, messages, allowed_tools, seconds_left):
+    def reply(self, messages, offered_tools, seconds_left):
         instructions, conversation = translate_messages(messages)
         request = {
             "model": self.model,
@@ -115,14 +115,15 @@ class OpenAIFormat:
             # send them back. This asks for them.
             "include": ["reasoning.encrypted_content"],
         }
-        if allowed_tools:
-            request["tools"] = translate_tools(allowed_tools)
+        if offered_tools:
+            request["tools"] = translate_tools(offered_tools)
 
-        # The loop owns the clock. The first try and each retry get an equal
-        # share of the time left, so together they can't run past the
-        # run's deadline.
-        per_try = seconds_left / (config.MAX_RETRIES + 1)
-        response = self.client.with_options(timeout=per_try).responses.create(**request)
+        # The loop owns the clock. Each try may use all the time that's
+        # left, quick failures are retried, and a timeout is not (see
+        # retry.py). The SDK's own retries are switched off (max_retries=0)
+        # so the two don't stack.
+        response = call_within(seconds_left, openai, lambda timeout: self.client.with_options(
+            timeout=timeout, max_retries=0).responses.create(**request))
 
         # Count the money first. A reply that failed, was cut off, or came
         # back garbled may still have been billed, and it must count against
@@ -173,19 +174,19 @@ def translate_messages(messages):
         elif role == "tool":
             conversation.append({"type": "function_call_output",
                                  "call_id": message["tool_call_id"],
-                                 "output": as_text(message["content"])})
+                                 # already text; the loop saw to that
+                                 "output": message["content"]})
         else:
             raise ValueError(f"Unknown message role: {role!r}")
     return instructions, conversation
 
 
-def translate_tools(allowed_tools):
-    # Describe each tool the way the provider expects. A tool with no
-    # "parameters" takes no arguments.
+def translate_tools(offered_tools):
+    # Describe each tool the way the provider expects.
     return [{"type": "function", "name": name,
-             "description": settings.get("purpose", ""),
-             "parameters": settings.get("parameters", {"type": "object", "properties": {}})}
-            for name, settings in allowed_tools.items()]
+             "description": settings["purpose"],
+             "parameters": settings["parameters"]}
+            for name, settings in offered_tools.items()]
 
 
 def parse_arguments(item):
@@ -233,10 +234,3 @@ def cost_of(model, usage):
 def first_number(used, *names):
     # The first of these usage fields that the provider actually filled in.
     return next((used[name] for name in names if used.get(name) is not None), None)
-
-
-def as_text(result):
-    # Tools return Python values. The provider wants text.
-    if isinstance(result, str):
-        return result
-    return json.dumps(result, default=str)

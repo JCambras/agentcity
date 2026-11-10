@@ -5,10 +5,12 @@
 # gets the same tools and the same results (see AGENTS.md).
 #
 # Restaurant analogy:
-# The equipment on the counter, each with an instruction card ("parameters":
-# what you have to hand it). Which cook may use which equipment, and whether
-# they must ask the owner first, is decided per agent in its tools.yaml.
-# Not here.
+# The equipment on the counter, each with its instruction card: "purpose"
+# (what it does) and "parameters" (what you have to hand it). The card is
+# written once, here, next to the tool's code, so it can't drift from what
+# the tool really does and no agent has to re-describe it. Which cook may
+# use which equipment, and whether they must ask the owner first, is decided
+# per agent in its tools.yaml. Not here.
 #
 # What's here now: fetch_page, which reads one web page. Search comes next,
 # once Jon picks a search service.
@@ -109,11 +111,14 @@ def refuse_private_addresses(request):
             raise PermissionError(f"{host} is a private or local address. Agents may only read the public web.")
 
 
-# The equipment list. "parameters" describes, in JSON Schema, what each tool
-# must be handed; the model reads it to know how to call the tool.
+# The equipment list. The model reads "purpose" to decide when to use a tool
+# and "parameters" (in JSON Schema) to know what to hand it. The loop won't
+# start a run with a tool that's missing either one.
 TOOLS = {
     "fetch_page": {
         "run": fetch_page,
+        "purpose": ("Read one public web page. Returns the page's readable text (long pages are "
+                    "cut short) and the links on it, so you can find your way around a site."),
         "parameters": {
             "type": "object",
             "properties": {"url": {"type": "string", "description": "The full web address, starting with https://"}},
