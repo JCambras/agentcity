@@ -32,7 +32,7 @@
 #   {{section: Heading}}  one named section, wherever the template wants it
 #   {{rest}}              every section the template didn't place, in order
 #   {{team check}}        the house-rules closing line
-#   {{date}}              today's date
+#   {{date}}              the day the brief was written (today, for a new run)
 #   {{file: path}}        a file from the agentcity folder, such as a font,
 #                         packed into the page so nothing loads from outside
 
@@ -41,7 +41,7 @@ import html
 import os
 import re
 import shutil
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from markdown_it import MarkdownIt
@@ -94,7 +94,8 @@ def dress(fragment):
         if piece.startswith("<"):
             continue
         piece = re.sub(r"\s*\[(\d{1,2})\]", r"<sup>\1</sup>", piece)
-        piece = piece.replace("My read:", '<span class="read">My read</span>')
+        # Any capitals: a model that writes "My Read:" must not lose the label.
+        piece = re.sub(r"my read:", '<span class="read">My read</span>', piece, flags=re.I)
         piece = re.sub(r"(?:&quot;|“)([^<>]{2,200}?)(?:&quot;|”)", r"<q>\1</q>", piece)
         piece = re.sub(r"https?://[^\s<]+|[\w-]+(?:\.[\w-]+)+/[^\s<]*", soften, piece)
         pieces[i] = piece
@@ -114,8 +115,17 @@ def items(body):
 def build_page(markdown, template, answers=(), root=ROOT, today=None):
     # The house rules end every answer with a "Team check:" line. It is about
     # the run, not the meeting, so the template decides whether to show it.
+    # It is usually the last line, but a model may bold the label or add a
+    # closing question for you after it, so the last line that starts with it
+    # is taken, wherever it sits.
     lines = markdown.rstrip().split("\n")
-    team_check = lines.pop().strip() if lines and lines[-1].strip().lower().startswith("team check:") else ""
+    team_check = ""
+    for number in range(len(lines) - 1, -1, -1):
+        found = re.match(r"\s*[*_]*team check:[*_]*\s*(.*)", lines[number], re.I)
+        if found:
+            team_check = f"Team check: {found.group(1)}".strip()
+            del lines[number]
+            break
 
     # html=False shows any raw HTML as harmless text. No "image": the page can
     # never be made to fetch a picture, which could leak what's in it. No
@@ -129,20 +139,22 @@ def build_page(markdown, template, answers=(), root=ROOT, today=None):
     title = plain(found.group(1)) if found else ""
     note = dress(top.replace(found.group(0), "") if found else top).strip()
 
-    sections = {}   # the heading as written -> that section's finished HTML
+    # Sections are filed under a simplified heading ("who-you-re-meeting"),
+    # so a curly apostrophe or a stray capital can't send one to the wrong
+    # place. A heading used twice keeps both sections, one after the other:
+    # plating must never lose food.
+    sections = {}   # the simplified heading -> that section's finished HTML
     for chunk in chunks[1:]:
         heading, body = re.match(r"<h2>(.*?)</h2>(.*)", chunk, re.S).groups()
         name = plain(heading)
-        sections[name] = (f'<section data-name="{slug(name)}"><h2>{html.escape(name)}</h2>'
-                          f'{items(dress(body))}</section>')
+        sections[slug(name)] = sections.get(slug(name), "") + (
+            f'<section data-name="{slug(name)}"><h2>{html.escape(name)}</h2>{items(dress(body))}</section>')
 
     answered = "".join(f'<div class="answer"><span>{html.escape(question)}</span><p>{html.escape(answer)}</p></div>'
                        for question, answer in answers if answer)
 
     # Sections the template asks for by name leave the general flow.
-    wanted = [name.strip() for name in re.findall(r"\{\{\s*section:\s*([^}]+?)\s*\}\}", template)]
-    lookup = {name.lower(): name for name in sections}
-    placed = {lookup[name.lower()] for name in wanted if name.lower() in lookup}
+    placed = {slug(name) for name in re.findall(r"\{\{\s*section:\s*([^}]+?)\s*\}\}", template)}
     rest = "".join(page for name, page in sections.items() if name not in placed)
 
     day = today or date.today()
@@ -151,7 +163,7 @@ def build_page(markdown, template, answers=(), root=ROOT, today=None):
         key = match.group(1).strip()
         kind, _, value = (part.strip() for part in key.partition(":"))
         if kind == "section":
-            return sections.get(lookup.get(value.lower()), "")   # a section the agent left out leaves a gap
+            return sections.get(slug(value), "")   # a section the agent left out leaves a gap
         if kind == "file":
             path = (root / value).resolve()
             if root.resolve() not in path.parents or not path.is_file():
@@ -204,8 +216,18 @@ def print_pdf(page, target):
         raise PdfError("the browser didn't produce a PDF")
 
 
+def run_day(brief):
+    # A saved brief's file name starts with the day of its run, like
+    # "2026-11-10_14-02-11-pre-meeting.md". Printing it again weeks later must
+    # still say when the research was done, not when the PDF was printed.
+    try:
+        return datetime.strptime(brief.name[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None   # some other file name: fall back to today
+
+
 def make_pdf(brief, template, answers=(), root=ROOT):
     # brief: the saved Markdown file. The PDF lands beside it with the same name.
     target = brief.with_suffix(".pdf")
-    print_pdf(build_page(brief.read_text(), template.read_text(), answers, root), target)
+    print_pdf(build_page(brief.read_text(), template.read_text(), answers, root, run_day(brief)), target)
     return target

@@ -84,9 +84,9 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 7. **Have Google Chrome installed.** The PDF step prints with the Chrome already on your Mac (Edge, Brave or Chromium work too). It opens a private, invisible copy and never touches your open windows. Without a browser you still get the brief as Markdown, and the receipt says why there's no PDF.
 
-The suite currently has 45 checks: 12 for the loop's permissions and stopping
+The suite currently has 46 checks: 12 for the loop's permissions and stopping
 rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 5 for
-the run command, 3 for the page-reading tool, 2 for the PDF step, and 2 for
+the run command, 3 for the page-reading tool, 3 for the PDF step, and 2 for
 the pre-meeting agent: that it may only ask to read a page, and that its PDF
 template matches its instructions and prints. They use fake model replies
 and a fake web, and need no API keys. One of them prints a real PDF, so it

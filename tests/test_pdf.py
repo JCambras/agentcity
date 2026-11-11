@@ -4,8 +4,9 @@
 # beside the one template we have, in agents/pre-meeting/test_agent.py.
 
 from datetime import date
+from pathlib import Path
 
-from harness.pdf import build_page, plain
+from harness.pdf import build_page, plain, run_day
 
 TEMPLATE = """<aside>{{answers}}{{section: Who you're meeting}}</aside>
 <main><h1>{{title}}</h1><div class="note">{{note}}</div>{{rest}}{{section: Sources}}</main>
@@ -71,3 +72,26 @@ def test_nothing_from_a_web_page_can_come_alive_in_the_pdf():
     words = plain(page)   # what Jon would read
     assert "(https://evil.example/login)" in words    # the real address is in plain sight
     assert "https://evil.example/hidden" in words     # and a tucked-away one doesn't vanish
+
+
+def test_a_models_small_slips_never_move_or_lose_part_of_a_brief():
+    # Each of these came out of printing a realistic brief: a curly apostrophe
+    # sent the people to the wrong column, a heading used twice dropped the
+    # first section from the PDF, and a bolded team check with a question
+    # after it stayed in the brief's last section. Three brains, three sets
+    # of habits: none may change where words land or whether they print.
+    slips = ("# Acme\n\n## Who you’re meeting\n### Wile Coyote\nHead of testing.\n\n"
+             "## Background\nFounded in 1949.\n\n## Background\nMy Read: busy.\n\n"
+             "## Sources\n1. https://acme.example/\n\n**Team check:** No.\n\nShould I email Wile?\n")
+    page = build_page(slips, TEMPLATE)
+    aside, after = page.split("</aside>")
+    main, footer = after.split("<footer>")
+
+    assert "Wile Coyote" in aside and "Wile Coyote" not in main
+    assert "Founded in 1949." in main and 'class="read"' in main
+    assert "Team check: No." in footer and "Team check" not in main
+    assert "Should I email Wile?" in main   # the closing question still prints
+
+    # A brief printed again later keeps the day it was written.
+    assert run_day(Path("briefs/2026-11-10_14-02-11-pre-meeting.md")) == date(2026, 11, 10)
+    assert run_day(Path("notes.md")) is None
