@@ -23,7 +23,8 @@
 #   status   - "done" if the meal was served, "stopped" if the kitchen halted
 #   text     - the finished meal, or the reason the kitchen stopped
 #   steps    - how many rounds the chef took
-#   seconds  - wall-clock time of the run
+#   seconds  - how long the agent worked. Time the owner spends answering an
+#              approval prompt isn't counted (see owner_approves, below)
 #   cost     - dollars spent, as reported by the adapter
 #   messages - the full conversation, which doubles as the receipt
 
@@ -67,6 +68,18 @@ def run_agent(task, agent, model, tools, request_approval,
         return {"status": status, "text": text, "steps": step,
                 "seconds": round(time.monotonic() - started, 1), "cost": round(spent, 4),
                 "messages": messages}
+
+    def owner_approves(name, arguments):
+        # THE CLOCK STOPS WHILE THE OWNER DECIDES
+        # The time limit is for the chef's work. Minutes the owner spends
+        # reading an approval prompt aren't the chef's, so they're handed back.
+        nonlocal started, round_started
+        asked = time.monotonic()
+        try:
+            return request_approval(name, arguments)
+        finally:
+            waited = time.monotonic() - asked
+            started, round_started = started + waited, round_started + waited
 
     # STEP 2: INSPECT THE KITCHEN BEFORE SERVICE
     # Every tool on the chef's badge must exist. Check once, up front,
@@ -161,7 +174,7 @@ def run_agent(task, agent, model, tools, request_approval,
             # STEP 8: ASK THE OWNER, IF THE PERMISSION DESK SAYS SO
             # A refusal goes back to the chef as information, not as a shutdown.
 
-            elif decision == "ask" and not request_approval(name, arguments):
+            elif decision == "ask" and not owner_approves(name, arguments):
                 outcome, result = "denied", (f"The owner declined {name}. Do not retry it; "
                                              "try another approach or explain what you need.")
 
