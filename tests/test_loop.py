@@ -3,6 +3,8 @@
 # checked through this same loop in test_openai_adapter.py, without repeating
 # them here. These scripted models make no real API calls.
 
+import time
+
 from harness.loop import LAST_CALL, run_agent
 
 
@@ -112,6 +114,18 @@ def test_last_call_lets_the_model_answer_before_the_budget_closes():
 def test_time_limit():
     ticket = run(FakeModel(call("search", query="x"), final("late")), max_seconds=-1)
     assert ticket["status"] == "stopped" and ticket["text"] == "Time budget exhausted."
+
+
+def test_waiting_for_the_owner_does_not_use_up_the_run_time():
+    # The owner takes twice the whole time limit to say yes. If that wait
+    # counted, the approved email would go out and the run would then die as
+    # "out of time" before the agent could report on it.
+    def slow_owner(name, arguments):
+        time.sleep(0.3)
+        return True
+    ticket = run_agent("Research Acme", AGENT, FakeModel(call("send_email", to="jon"), final("sent")),
+                       TOOLS, request_approval=slow_owner, max_seconds=0.15)
+    assert ticket["status"] == "done" and ticket["seconds"] < 0.15
 
 
 def test_stops_before_a_call_likely_to_go_over():

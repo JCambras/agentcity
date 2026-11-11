@@ -1,11 +1,13 @@
-# Tests for the page-reading tool. A fake web stands in for the internet, so
-# these are free and don't depend on any real site being up.
+# Tests for the page-reading and search tools. A fake web stands in for the
+# internet, so these are free and don't depend on any real site being up.
+
+import json
 
 import httpx2
 import pytest
 
 from harness import tools
-from harness.tools import fetch_page
+from harness.tools import SEARCH_URL, fetch_page, search_web
 
 # A public address, written as numbers so no internet lookup is needed.
 PUBLIC = "http://93.184.215.14"
@@ -61,3 +63,48 @@ def test_private_addresses_are_refused(monkeypatch, address):
         fetch_page(address)
     # Refused before sending: the private address was never contacted.
     assert not any(private in seen for seen in contacted for private in ("127.0.0.1", "192.168.1.1"))
+
+
+
+def test_a_search_returns_leads_and_the_key_goes_only_in_the_header(monkeypatch):
+    # The agent gets a short list of places to look: title, address and a
+    # trimmed excerpt, so a chatty result can't swamp the budget. The key is
+    # sent the one way the service asks for it and appears nowhere in what the
+    # agent, and so the saved record, sees.
+    sent = {}
+
+    def service(request):
+        sent.update(key=request.headers["authorization"], body=json.loads(request.content))
+        return httpx2.Response(200, json={"results": [
+            {"title": "Acme buys Bolt", "url": "https://news.example/acme", "content": "x" * 900, "score": 0.9}]})
+
+    monkeypatch.setattr(tools, "TRANSPORT", httpx2.MockTransport(service))
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-secret-123")
+
+    found = search_web("Acme Anvils news")
+
+    assert sent["key"] == "Bearer tvly-secret-123" and sent["body"]["query"] == "Acme Anvils news"
+    assert sent["body"]["max_results"] == tools.MAX_RESULTS
+    [lead] = found["results"]
+    assert (lead["title"], lead["url"]) == ("Acme buys Bolt", "https://news.example/acme")
+    assert len(lead["excerpt"]) == tools.MAX_EXCERPT
+    assert "tvly-secret-123" not in json.dumps(found)
+
+
+def test_a_search_that_cant_run_says_why_without_the_key(monkeypatch):
+    # The two likely failures: no key yet (your first run), and the service
+    # saying no (a mistyped key, or the month's free searches used up). Each
+    # must reach the agent as a plain reason it can report, never as the key.
+    contacted = fake_web(monkeypatch, {SEARCH_URL: httpx2.Response(
+        432, json={"detail": {"error": "Plan limit exceeded for key tvly-secret-123"}})})
+
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-replace-me")   # the fake value from .env.example
+    with pytest.raises(ValueError, match="isn't set up"):
+        search_web("Acme")
+    assert contacted == []   # nothing was sent anywhere
+
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-secret-123")
+    with pytest.raises(ValueError) as refusal:
+        search_web("Acme")
+    assert "432" in str(refusal.value) and "Plan limit exceeded" in str(refusal.value)
+    assert "tvly-secret-123" not in str(refusal.value)

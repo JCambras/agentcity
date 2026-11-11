@@ -7,7 +7,7 @@
 # rounds, how long, and how much the ingredients may cost.
 
 MAX_STEPS = 25      # rounds of "ask the model, run the tools it wants"
-MAX_SECONDS = 350   # wall-clock time for the whole run
+MAX_SECONDS = 350   # the agent's working time; waiting for your yes or no doesn't count
 MAX_COST = 2.00     # dollars, as counted by the model adapter
 MAX_RETRIES = 2     # retries for a failed model call (rate limit, outage)
 

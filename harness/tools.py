@@ -10,10 +10,11 @@
 # they must ask the owner first, is decided per agent in its tools.yaml.
 # Not here.
 #
-# What's here now: fetch_page, which reads one web page. Search comes next,
-# once Jon picks a search service.
+# What's here now: fetch_page, which reads one web page, and search_web,
+# which asks one search service (Tavily) where to look.
 
 import ipaddress
+import os
 import socket
 import time
 from urllib.parse import urljoin
@@ -31,6 +32,11 @@ SECONDS = 20              # give up on a slow page after this long
 # Page parts that are almost never the content: menus, footers and the like.
 # (Scripts and styles needn't be listed: BeautifulSoup never counts them as text.)
 CLUTTER = ["noscript", "svg", "nav", "header", "footer", "aside", "form", "iframe"]
+
+# Search. One search costs one Tavily credit; the free plan has 1,000 a month.
+SEARCH_URL = "https://api.tavily.com/search"
+MAX_RESULTS = 5           # leads per search: enough to choose from, cheap to re-send
+MAX_EXCERPT = 500         # characters kept of each lead's excerpt
 
 # Tests swap in a fake web here, so they never touch the internet.
 TRANSPORT = None
@@ -85,6 +91,35 @@ def fetch_page(url):
     }
 
 
+def search_web(query):
+    # Ask the search service which pages are about something. What comes back
+    # is a short list of leads (title, address, excerpt), not facts: the agent
+    # still reads a page with fetch_page before using anything from it.
+    key = os.environ.get("TAVILY_API_KEY", "")
+    if not key or key.endswith("replace-me"):
+        raise ValueError("Search isn't set up: there is no TAVILY_API_KEY in .env. Carry on without searching.")
+
+    # The key travels in a header, to the search service and nowhere else: no
+    # redirects are followed, and it is never part of an address or a result.
+    with httpx2.Client(timeout=SECONDS, transport=TRANSPORT) as client:
+        response = client.post(SEARCH_URL, json={"query": query, "max_results": MAX_RESULTS},
+                               headers={"Authorization": f"Bearer {key}"})
+    if response.status_code != 200:
+        # The service says why in {"detail": {"error": "..."}}: a bad key, or
+        # the month's searches used up. Pass on its words, with the key removed.
+        try:
+            detail = response.json()["detail"]
+            reason = detail["error"] if isinstance(detail, dict) else detail
+        except Exception:
+            reason = response.text
+        raise ValueError(f"The search service said no ({response.status_code}): {str(reason)[:200].replace(key, '(key hidden)')}")
+
+    return {"query": query,
+            "results": [{"title": lead.get("title", ""), "url": lead.get("url", ""),
+                         "excerpt": (lead.get("content") or "")[:MAX_EXCERPT]}
+                        for lead in response.json().get("results", [])]}
+
+
 def new_client():
     return httpx2.Client(
         follow_redirects=True, max_redirects=5, timeout=SECONDS, transport=TRANSPORT,
@@ -118,6 +153,14 @@ TOOLS = {
             "type": "object",
             "properties": {"url": {"type": "string", "description": "The full web address, starting with https://"}},
             "required": ["url"],
+        },
+    },
+    "search_web": {
+        "run": search_web,
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What to look for, as you'd type it into a search engine"}},
+            "required": ["query"],
         },
     },
 }

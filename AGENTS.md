@@ -23,7 +23,7 @@ Not all of this exists yet (README's "What works right now" says what does); set
 - We write the loop ourselves, in `harness/`, so Jon understands it: no agent frameworks (LangGraph, Agent SDK). Otherwise, prefer maintained open-source libraries and tools to our own code. Copied-in code goes in `vendor/<name>/` with its source, version, and license.
 - Ask Jon before adding anything copyleft (GPL, AGPL): Agentcity may be sold!
 - The brain is swappable — Claude, OpenAI, or Grok, chosen per run — through one small adapter per API format; nothing else depends on the model. Grok shares OpenAI's format, so three brains need two adapters. The default model is in `harness/config.py`. Take model IDs and tool versions from provider docs, not memory.
-- The loop runs every tool itself, search and page fetching included, so every model gets the same tools and results. Search uses one search service; fetching is a plain web request.
+- The loop runs every tool itself, search and page fetching included, so every model gets the same tools and results. Search uses one search service, Tavily; fetching is a plain web request.
 - Each run starts clean; only what it writes to files survives.
 - Run an agent: `uv run python -m harness run <agent> "<task>" [--model <id>]`. Print a saved brief's PDF again: `uv run python -m harness pdf <agent> briefs/<file>.md`. Test: `uv run pytest`.
 - Tests check properties, not wording, since phrasing varies run to run. Harness tests (loop, approval gate, limits) use a fake model. Real-model tests are marked `live`: `uv run pytest -m live`.
@@ -55,7 +55,7 @@ Prefer narrow agents to broad ones, and add none when an existing agent or a pla
 - `questions.md` (optional) — fixed questions the run command asks Jon before a run, one per line; his answers join the task.
 - `brief.html` (optional) — the layout of its PDF. The agent writes plain Markdown; `harness/pdf.py` fills this template and prints the PDF beside it. Layout is never the model's job.
 - `knowledge/` (optional) — files it reads before starting.
-- `memory/` (optional) — files it writes to remember across runs.
+- `memory/` — what it remembers across runs. The run command keeps each finished answer there, one file per website named in the task, and hands it back as old notes with the next task about that website. No file is committed.
 
 ## How agents collaborate
 
@@ -71,7 +71,7 @@ In a conflict, truthfulness, authorized boundaries, and protecting Jon's data be
 
 ## Limits
 
-- Each run has a turn limit, time limit, cost cap, and a retry limit for failed model calls, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries). Tool retries are limited only by the house rules so far; enforce them in code if a live run shows an agent stuck retrying. Delegated work shares the run's budget.
+- Each run has a turn limit, time limit, cost cap, and a retry limit for failed model calls, set in `harness/config.py` (start: 25 turns, 350 seconds, $2, 2 retries). The clock stops while an approval prompt waits for Jon. Tool retries are limited only by the house rules so far; enforce them in code if a live run shows an agent stuck retrying. Delegated work shares the run's budget.
 - Before retrying anything that may already have happened (a message sent, a file written, money spent), check whether it did.
 - When a limit hits, progress stalls, or Jon says stop (he can, anytime): stop, keep the partial work, and report what's needed to continue. The loop tells an agent when a round is its last, so it can write that report.
 

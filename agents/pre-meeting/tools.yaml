@@ -1,4 +1,7 @@
 tools:
   - name: fetch_page
-    purpose: Read public pages on the organization's own website for this call.
+    purpose: Read public pages for this call, on the organization's own website or a credible outside source.
+    ask_first: true
+  - name: search_web
+    purpose: Search the public web for news about the organization and outside views of it. Returns leads to read, not facts.
     ask_first: true

@@ -121,3 +121,38 @@ def test_a_run_survives_a_pdf_that_cant_be_made(tmp_path, monkeypatch, capsys):
     assert brief.suffix == ".md" and brief.read_text().startswith("Acme makes anvils.")
     assert "No PDF" in capsys.readouterr().out
 
+
+def test_the_last_brief_on_a_company_rides_along_next_time(tmp_path, monkeypatch):
+    # Memory is one file per website. The next run on the same company must be
+    # handed the last finished brief, however the address is typed. A run that
+    # stops early must not wipe it. And a run on a different company must never
+    # see it: one client's notes inside another's brief would be a real leak.
+    make_agent(tmp_path, "tools: []\n")
+
+    class Notetaker:
+        # Writes down the task it was given, then answers (or has an outage).
+        model = "fake-model"
+
+        def __init__(self, answer):
+            self.answer = answer
+
+        def reply(self, messages, allowed_tools, seconds_left):
+            self.task = messages[1]["content"]
+            if self.answer is None:
+                raise RuntimeError("outage")
+            return {"type": "final", "text": self.answer, "cost": 0.01}
+
+    def task_given(task, answer):
+        model = Notetaker(answer)
+        monkeypatch.setattr(front_of_house, "pick_model", lambda model_id: model)
+        main(["run", "scout", task], root=tmp_path)
+        return model.task
+
+    assert "anvils" not in task_given("Read https://www.acme.example/about for my call.", "Acme makes anvils.")
+    assert "Acme makes anvils." in task_given("Read https://acme.example for my call.", None)          # an outage
+    assert "Acme makes anvils." in task_given("Read https://ACME.example/ again.", "Acme makes rockets.")
+    after = task_given("Read https://acme.example/team", "Acme makes rockets.")
+    assert "Acme makes rockets." in after and "anvils" not in after   # only the latest brief is kept
+    other = task_given("Read https://bolt.example for my call.", "Bolt makes bolts.")
+    assert "Acme" not in other
+
