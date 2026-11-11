@@ -10,7 +10,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 ## What works right now
 
-*Last updated: 2026-11-10.* If a command fails, check this list first. The thing you tried may not be built yet.
+*Last updated: 2026-11-11.* If a command fails, check this list first. The thing you tried may not be built yet.
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
@@ -19,7 +19,9 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 - [x] Adding your API keys (a `.env` file, see below) (not yet tried with real keys)
 - [x] Free setup check (`uv run pytest`)
 - [x] House rules every agent reads first, [agents/_shared.md](agents/_shared.md)
-- [x] Page-reading tool, [harness/tools.py](harness/tools.py) (read a real page in a coding agent's workspace; search isn't built yet)
+- [x] Page-reading tool, [harness/tools.py](harness/tools.py) (read a real page in a coding agent's workspace)
+- [x] Search tool, in the same file, through Tavily (built from Tavily's documentation and tested against a fake service; never yet called for real, because the coding workspace has no key and can't reach Tavily: your first search is the test)
+- [x] Memory: an agent is handed its last brief on the same website (worked with a stand-in for the AI)
 - [x] Run command (`uv run python -m harness run <agent> "<task>"`) (worked end to end with a stand-in for the AI, no real model yet)
 - [x] A PDF of each brief, [harness/pdf.py](harness/pdf.py), laid out by [agents/pre-meeting/brief.html](agents/pre-meeting/brief.html) (printed for real in a coding agent's workspace, from a made-up brief; not yet on your Mac, and not yet from a real model's brief)
 - [ ] Pre-meeting agent, [agents/pre-meeting/](agents/pre-meeting/) (built; not yet run with a real model: your first run is the test)
@@ -84,11 +86,11 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 7. **Have Google Chrome installed.** The PDF step prints with the Chrome already on your Mac (Edge, Brave or Chromium work too). It opens a private, invisible copy and never touches your open windows. Without a browser you still get the brief as Markdown, and the receipt says why there's no PDF.
 
-The suite currently has 46 checks: 12 for the loop's permissions and stopping
-rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 5 for
-the run command, 3 for the page-reading tool, 3 for the PDF step, and 2 for
-the pre-meeting agent: that it may only ask to read a page, and that its PDF
-template matches its instructions and prints. They use fake model replies
+The suite currently has 50 checks: 13 for the loop's permissions and stopping
+rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 6 for
+the run command, 5 for the page-reading and search tools, 3 for the PDF step,
+and 2 for the pre-meeting agent: that it must ask before it reads or
+searches, and that its PDF template matches its instructions and prints. They use fake model replies
 and a fake web, and need no API keys. One of them prints a real PDF, so it
 opens Chrome for a second; on a computer with no browser it reports
 `skipped`. They do not prove a real provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
@@ -106,7 +108,8 @@ Your keys live in a file called `.env` that stays on your Mac. Git never uploads
    open -e .env
    ```
 2. Replace each fake value with your real key from that company's website. Delete the lines for companies you don't use.
-3. Save and close.
+3. For web searches, sign up at tavily.com (free for 1,000 searches a month, no card), copy your API key from its dashboard (it starts with `tvly-`), and put it after `TAVILY_API_KEY=`. Skip this and agents still run; they just can't search, and say so.
+4. Save and close.
 
 Never paste a key into a chat, an email, or any other file.
 
@@ -121,7 +124,11 @@ uv run python -m harness run pre-meeting "Read https://example.org/ for my call 
 - When the agent wants to use a tool marked ask-first, Terminal shows exactly what it wants to do and waits. Type `y` to allow it. Anything else, even just pressing Enter, means no.
 - At the end you get a receipt: done or stopped, rounds, time and cost. The answer is saved in `briefs/` as Markdown, with a PDF beside it when the agent has a PDF template, and the full record of every step in `runs/`. All of it stays on your Mac.
 
-The pre-meeting agent starts by asking you four questions in Terminal: why you're meeting this person, what would make the call a win, what has happened since you last spoke, and anything else you want checked. Press Enter to skip one. It then reads up to ten pages on the organization's own website and writes a brief of 800 to 1,100 words: who you're meeting, background, what sets them apart, what they have said about technology and AI, where you could help, five questions to ask, and what would make the call a success. It asks before reading each page, so expect one prompt per page, each showing an address on the organization's own site. Type `n` to any other address. Every fact carries the number of the page it came from, and anything marked "My read" is the agent's judgment, not a fact from the site. Answer the prompts promptly: for now the 350-second limit keeps counting while a prompt waits for you.
+The pre-meeting agent starts by asking you four questions in Terminal: why you're meeting this person, what would make the call a win, what has happened since you last spoke, and anything else you want checked. Press Enter to skip one. It then reads up to twenty pages, on the organization's own website or a credible outside source, and writes a brief of 800 to 1,200 words: who you're meeting, background, what sets them apart, what they have said about technology and AI, where you could help, five questions to ask, and what would make the call a success. Every fact carries the number of the page it came from, and anything marked "My read" is the agent's judgment, not a fact from the site.
+
+It asks before reading each page and before each search, so expect one prompt for each. A page prompt shows the address: type `n` to anything that isn't the organization's site or a source you'd trust. A search prompt shows the exact words that will be sent to Tavily, the search service: they should name the organization or the person and nothing else. It may search three times. Take your time: the 350-second limit stops counting while a prompt waits for you, and the time on the receipt is the agent's working time.
+
+The agent remembers. After a finished run it keeps the brief in `agents/pre-meeting/memory/`, one file per website. The next time your task names the same website, that brief rides along as old notes, the new brief gains a "Since your last brief" section, and the receipt says so. To make it forget a company, delete that company's file.
 
 The agent writes plain words; a separate step, with no AI in it, lays them out as the PDF. Think of plating: the cook cooks, and the pass puts every dish on the same plate. The plate is [agents/pre-meeting/brief.html](agents/pre-meeting/brief.html): your answers, who you're meeting and what you asked to have checked down the left, everything else on the right. To change how briefs look, change that file, then print a saved brief again without paying for a new run:
 
@@ -159,7 +166,7 @@ Every run ends one of three ways.
 | `CLAUDE.md` | Points Claude Code at AGENTS.md | Leave it alone |
 | `docs/decisions.md` | What we decided and why | Yes. Add one line per decision. |
 | `agents/_shared.md` | House rules every agent reads before its own job | Yes. It's plain English. |
-| `agents/<name>/` | One folder per agent. The first is `agents/pre-meeting/`. A `questions.md` inside is asked before each run. A `brief.html` inside is the layout of its PDF. | Yes, with care: its `tools.yaml` is its permissions |
+| `agents/<name>/` | One folder per agent. The first is `agents/pre-meeting/`. A `questions.md` inside is asked before each run. A `brief.html` inside is the layout of its PDF. A `memory/` folder appears after its first finished run: its last brief on each website. | Yes, with care: its `tools.yaml` is its permissions. Delete a file in `memory/` to make it forget. |
 | `harness/loop.py` | The loop that runs every agent | Read it freely. Changes go through a coding agent on a branch. |
 | `harness/__main__.py` | The run command | Same as the loop |
 | `harness/tools.py` | The tools agents can use | Same as the loop |
@@ -175,7 +182,7 @@ Every run ends one of three ways.
 | `runs/` | The full record of every run | Read them. They stay on your Mac. |
 | `pyproject.toml`, `uv.lock` | The project's library list, and the exact versions installed | Leave them to uv |
 
-`briefs/` and `runs/` appear after your first run. They and `.env` are kept off GitHub by `.gitignore`.
+`briefs/`, `runs/` and an agent's `memory/` appear after your first run. They and `.env` are kept off GitHub by `.gitignore`.
 
 ## Getting updates
 
