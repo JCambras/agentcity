@@ -45,8 +45,6 @@ from datetime import date, datetime
 from pathlib import Path
 
 from markdown_it import MarkdownIt
-from playwright.sync_api import Error as BrowserError
-from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent   # the agentcity folder
 
@@ -112,7 +110,13 @@ def items(body):
     return f'{parts[0]}<div class="items">{boxed}</div>'
 
 
-def build_page(markdown, template, answers=(), root=ROOT, today=None):
+def read_brief(markdown):
+    # Steps 1 and 2: turn a brief's Markdown into safe HTML and cut it into
+    # its parts. Returns (title, note, sections, team_check), where sections
+    # maps each simplified heading to that section's finished HTML, in order.
+    # The PDF step fills a template with these; the website counter (web.py)
+    # sends them to the page. Both get the same safe HTML from one place.
+    #
     # The house rules end every answer with a "Team check:" line. It is about
     # the run, not the meeting, so the template decides whether to show it.
     # It is usually the last line, but a model may bold the label or add a
@@ -149,6 +153,12 @@ def build_page(markdown, template, answers=(), root=ROOT, today=None):
         name = plain(heading)
         sections[slug(name)] = sections.get(slug(name), "") + (
             f'<section data-name="{slug(name)}"><h2>{html.escape(name)}</h2>{items(dress(body))}</section>')
+    return title, note, sections, team_check
+
+
+def build_page(markdown, template, answers=(), root=ROOT, today=None):
+    # Step 3: fill the agent's template with the brief's parts.
+    title, note, sections, team_check = read_brief(markdown)
 
     answered = "".join(f'<div class="answer"><span>{html.escape(question)}</span><p>{html.escape(answer)}</p></div>'
                        for question, answer in answers if answer)
@@ -196,6 +206,11 @@ def print_pdf(page, target):
     # Chrome refuses to start as the root user without this switch. Only
     # coding-agent workspaces run as root; on your Mac it is never added.
     switches = ["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []
+    # Playwright is loaded here, not at the top of the file, because only
+    # printing needs it. The website counter (web.py) reads briefs with this
+    # file too, and it has no browser to drive.
+    from playwright.sync_api import Error as BrowserError
+    from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as playwright:
             # A fresh, private browser: it never touches the Chrome you have open.

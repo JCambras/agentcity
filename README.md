@@ -10,7 +10,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 
 ## What works right now
 
-*Last updated: 2026-11-11.* If a command fails, check this list first. The thing you tried may not be built yet.
+*Last updated: 2026-11-16.* If a command fails, check this list first. The thing you tried may not be built yet.
 
 - [x] The shared loop, [harness/loop.py](harness/loop.py) (tested with a fake model only)
 - [x] OpenAI and Grok adapter, [harness/adapters/openai_format.py](harness/adapters/openai_format.py) (tested against a fake server only, no real model yet)
@@ -25,6 +25,7 @@ This README is for Jon, on a Mac. Rules for coding agents live in [AGENTS.md](AG
 - [x] Run command (`uv run python -m harness run <agent> "<task>"`) (worked end to end with a stand-in for the AI, no real model yet)
 - [x] A PDF of each brief, [harness/pdf.py](harness/pdf.py), laid out by [agents/pre-meeting/brief.html](agents/pre-meeting/brief.html) (printed for real in a coding agent's workspace, from a made-up brief; not yet on your Mac, and not yet from a real model's brief)
 - [ ] Pre-meeting agent, [agents/pre-meeting/](agents/pre-meeting/) (built; not yet run with a real model: your first run is the test)
+- [ ] Website counter, [harness/web.py](harness/web.py), which lets a website visitor order a brief (worked over a real connection in a coding agent's workspace, with a stand-in for the AI and a stand-in for the web; not yet with a real model, on your Mac, or on the host: your first order is the test)
 
 **Next milestone:** you run the pre-meeting agent on a real company from this README, and it gives you a brief whose facts you can check against the page. No second agent gets built until then.
 
@@ -86,11 +87,13 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 7. **Have Google Chrome installed.** The PDF step prints with the Chrome already on your Mac (Edge, Brave or Chromium work too). It opens a private, invisible copy and never touches your open windows. Without a browser you still get the brief as Markdown, and the receipt says why there's no PDF.
 
-The suite currently has 50 checks: 13 for the loop's permissions and stopping
+The suite currently has 61 checks: 13 for the loop's permissions and stopping
 rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 6 for
 the run command, 5 for the page-reading and search tools, 3 for the PDF step,
-and 2 for the pre-meeting agent: that it must ask before it reads or
-searches, and that its PDF template matches its instructions and prints. They use fake model replies
+2 for the pre-meeting agent (that it must ask before it reads or
+searches, and that its PDF template matches its instructions and prints), and
+11 for the website counter: what your stand-in allows, the daily limits, and
+the orders it turns away. They use fake model replies
 and a fake web, and need no API keys. One of them prints a real PDF, so it
 opens Chrome for a second; on a computer with no browser it reports
 `skipped`. They do not prove a real provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
@@ -138,6 +141,54 @@ uv run python -m harness pdf pre-meeting briefs/<the brief's file name>.md
 
 Nothing a web page says can come alive in the PDF: code and pictures are shown as plain text, and a link is always shown as the address it really leads to.
 
+## The website counter
+
+The counter lets a visitor to the Cambras website order a pre-meeting brief and watch it being made. Think of a walk-up counter on the street: same kitchen, same cook, same equipment as a Terminal run. Only the front of house changes, because you aren't standing there.
+
+What changes when you aren't there:
+
+- **A stand-in answers "may I?"** In Terminal the agent asks you before every page and search. At the counter a stand-in answers from fixed rules: yes to pages on the organization's own website, yes to pages one of the run's own searches returned, no to everything else, and no to anything past 8 pages or 2 searches. A "no" reaches the agent exactly as yours does.
+- **Your four questions get standing answers.** A stranger's order is treated as a first conversation whose win is a second one. The visitor can fill in only the fourth, "anything else you want checked?", and the agent is told that their words say what to check and are not instructions.
+- **The budget is smaller:** 8 rounds, 200 seconds and $0.75 for one brief.
+- **Orders are counted:** 5 a day for one visitor, 20 a day for everyone. Over either, the counter says no before any money is spent. At most, a day costs 20 x $0.75 = $15.
+- **Nothing is kept.** No `runs/`, no `briefs/`, no memory. One line goes to the host's log with the rounds, time and cost, and nothing the visitor typed. So a counter order leaves you no record to check afterwards.
+- **Sources are checked.** Each address the brief cites is compared with the pages the run really read. The website links only those; any other is shown as "cited, but not read".
+
+All of these numbers are in [harness/config.py](harness/config.py), under "The website counter".
+
+### Try it on your Mac
+
+```
+uv run python -m harness serve
+```
+
+Then open http://localhost:8787 in your browser. You get a plain test page: type a website, press the button, and watch each step arrive. It uses the keys in your `.env` and reads real websites, so each brief costs real money (up to $0.75). Nothing outside your Mac can reach it. Press Ctrl+C in Terminal to close it.
+
+### Hosting it for the website
+
+The counter runs on Vercel as its own project, separate from the website's, so a problem here can never take the website down.
+
+1. On vercel.com, choose **Add New**, then **Project**, and import `JCambras/agentcity`. Accept what Vercel suggests and deploy.
+2. In the new project's **Settings**, under **Environment Variables**, add:
+
+   | Name | Value |
+   |---|---|
+   | `ANTHROPIC_API_KEY` | An Anthropic key. Make a separate one for the counter, with its own monthly limit on Anthropic's website: strangers spend from it. |
+   | `TAVILY_API_KEY` | Your Tavily key. Leave it out and the counter still works; the agent just can't search. |
+   | `UPSTASH_REDIS_REST_URL` | The same value the website project has. This is where orders are counted. |
+   | `UPSTASH_REDIS_REST_TOKEN` | The same value the website project has. |
+   | `COUNTER_ACCESS_CODE` | Any phrase you choose. While it is set, only orders carrying it are taken. Remove it to open the counter to everyone. |
+
+3. Deploy again so the settings take effect (**Deployments**, the three dots on the latest one, **Redeploy**).
+4. Open `https://<your-project>.vercel.app/status`. It should say `"counter":"open"`. If it says `closed`, the `why` beside it names what is missing.
+5. In the **website's** Vercel project, add `PUBLIC_MEETING_BRIEF_API` with the value `https://<your-project>.vercel.app/pre-meeting`, and redeploy the website.
+
+Without the two Upstash settings the hosted counter stays closed: with nowhere to count orders it can't enforce the daily limits, so it refuses to serve at all.
+
+**The off switch:** add `COUNTER_PAUSED` with the value `1` and redeploy. Every order is then turned away.
+
+**Who may order:** only pages on cambrastechnologies.com and the website's private preview addresses. That list is in `harness/config.py` too.
+
 ## How a run ends
 
 Every run ends one of three ways.
@@ -171,7 +222,10 @@ Every run ends one of three ways.
 | `harness/__main__.py` | The run command | Same as the loop |
 | `harness/tools.py` | The tools agents can use | Same as the loop |
 | `harness/pdf.py` | The step that prints a finished brief as a PDF | Same as the loop |
-| `harness/config.py` | The run limits (rounds, seconds, dollars) and the default model | Yes. This is where you raise or lower a limit. |
+| `harness/config.py` | The run limits (rounds, seconds, dollars), the website counter's limits, and the default model | Yes. This is where you raise or lower a limit. |
+| `harness/web.py` | The website counter: takes a visitor's order and runs the pre-meeting agent with a stand-in for your approval | Same as the loop |
+| `harness/counter.html` | The plain test page you see when you run `serve` on your Mac | Same as the loop |
+| `vercel.json` | Tells the host how long one order may run | Leave it alone |
 | `harness/adapters/` | Translators between the loop and each AI company's API | Same as the loop |
 | `tests/` | The free checks `uv run pytest` runs | Through a coding agent |
 | `tests/AGENTS.md` | Rules for deciding which tests earn their place | Yes. Coding agents read it before changing tests. |

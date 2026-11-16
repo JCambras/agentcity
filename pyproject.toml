@@ -6,13 +6,19 @@ requires-python = ">=3.12"
 dependencies = [
     "anthropic>=1.17.0",
     "beautifulsoup4>=4.15.0",
+    "fastapi>=0.163.1",
     "httpx2>=2.15.1",
     "markdown-it-py>=4.3.0",
     "openai>=3.35.1",
     "playwright>=1.64.1",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.3",
+    "uvicorn>=0.54.0",
 ]
+
+# Where the host (Vercel) finds the website counter. See harness/web.py.
+[tool.vercel]
+entrypoint = "harness.web:app"
 
 [dependency-groups]
 dev = [

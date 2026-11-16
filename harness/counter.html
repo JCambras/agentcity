@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+  AGENTCITY — THE COUNTER'S TEST PAGE
+
+  A plain page for trying the website counter on your Mac, without the
+  website. Open it with:  uv run python -m harness serve
+  The real page visitors see lives in the cambras-website repo. This one is
+  only shown on your Mac, never on the host.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentCity counter (test page)</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #1c2430; }
+  label { display: block; margin-top: .8rem; font-weight: 600; }
+  input { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
+  button { margin-top: 1rem; padding: .6rem 1.2rem; font: inherit; }
+  #steps { margin: 1.5rem 0; padding-left: 1.2rem; color: #4a5568; }
+  #brief h2 { margin-top: 1.8rem; border-top: 1px solid #d8dee8; padding-top: 1rem; }
+  #brief sup { color: #2b5fb4; font-weight: 600; margin-left: 1px; }
+  .read { font-weight: 700; color: #8a5a00; }
+  .read::after { content: ":"; }
+  .no { color: #9b1c1c; }
+</style>
+</head>
+<body>
+<h1>AgentCity counter</h1>
+<p>Test page, on this Mac only. It orders a pre-meeting brief the way the website will: nobody approves each page, the stand-in rules do.</p>
+<form id="order">
+  <label for="website">Organization's website</label>
+  <input id="website" name="website" placeholder="https://example.org" required>
+  <label for="person">Who you're meeting (optional)</label>
+  <input id="person" name="person">
+  <label for="check">Anything you want checked (optional)</label>
+  <input id="check" name="check">
+  <label for="code">Access code (only if COUNTER_ACCESS_CODE is set)</label>
+  <input id="code" name="code">
+  <button>Make the brief</button>
+</form>
+<ol id="steps"></ol>
+<h2 id="title"></h2>
+<div id="brief"></div>
+<ol id="sources"></ol>
+<p id="receipt"></p>
+<script>
+const $ = (id) => document.getElementById(id);
+const step = (text, bad) => { const li = document.createElement('li'); li.textContent = text; if (bad) li.className = 'no'; $('steps').append(li); };
+
+function show(line) {
+  if (line.type === 'thinking') step('Round ' + line.round + ': thinking');
+  if (line.type === 'page') step(line.outcome + ': ' + line.url, line.outcome !== 'read');
+  if (line.type === 'search') step('search ' + line.outcome + ': ' + line.query, line.outcome !== 'done');
+  if (line.type === 'stopped' || line.type === 'refused') step(line.message, true);
+  if (line.type === 'brief') {
+    $('title').textContent = line.title;
+    // Safe to insert: the counter makes this HTML with raw HTML switched off (see pdf.py).
+    $('brief').innerHTML = line.html;
+    for (const source of line.sources) {
+      const li = document.createElement('li');
+      li.value = source.number;
+      li.textContent = source.url + (source.read ? '' : '  (cited, but not read in this run)');
+      if (!source.read) li.className = 'no';
+      $('sources').append(li);
+    }
+    const r = line.receipt;
+    $('receipt').textContent = r.rounds + ' rounds, ' + r.seconds + ' seconds, ' + r.pages + ' pages, ' + r.searches + ' searches. ' + line.team_check;
+  }
+}
+
+$('order').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  for (const id of ['steps', 'title', 'brief', 'sources', 'receipt']) $(id).textContent = '';
+  const response = await fetch('/pre-meeting', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.fromEntries(new FormData(event.target))),
+  });
+  if (!response.ok) return show(await response.json());
+  // The reply arrives a line at a time, one line per step.
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let waiting = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const lines = (waiting + value).split('\n');
+    waiting = lines.pop();
+    for (const text of lines) if (text.trim()) show(JSON.parse(text));
+  }
+});
+</script>
+</body>
+</html>
