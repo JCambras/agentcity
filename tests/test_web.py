@@ -12,14 +12,15 @@ import pytest
 from harness import config, tools, web
 from harness.__main__ import ROOT
 from harness.tools import SEARCH_URL
-from harness.web import Refused, StandIn, Tally, admit, count_order, serve
+from harness.web import Refused, StandIn, Tally, admit, count_order, serve, write_task
 
 OUR_SITE = {"origin": "https://cambrastechnologies.com", "content-type": "application/json"}
 
 BRIEF = """# Acme Anvils
 
 ## In short
-Acme makes anvils. [1] My read: they are busy. <script>alert(1)</script>
+Acme says it "makes anvils". [1] It calls itself "the oldest forge in Ohio". [1] The paper says it
+"opened a second forge". [1] My read: they are "busy". <script>alert(1)</script>
 
 ## Sources
 1. https://acme.example/
@@ -70,8 +71,9 @@ def test_an_order_is_cooked_by_the_stand_ins_rules_and_leaves_nothing_behind(mon
     # read the organization's own site and a page its search returned, and
     # nothing else: not a page the agent picked off-site, and not LinkedIn
     # even when a search returned it. The brief reaches the page as safe HTML,
-    # with each cited source marked as read or not. And nothing about a
-    # stranger's order is written to disk, where Terminal runs keep theirs.
+    # with each cited source marked as read or not and each quote compared
+    # with its page. And nothing about a stranger's order is written to disk,
+    # where Terminal runs keep theirs.
     shutil.copytree(ROOT / "agents", tmp_path / "agents", ignore=shutil.ignore_patterns("memory", "__pycache__"))
     before = sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*"))
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
@@ -89,7 +91,8 @@ def test_an_order_is_cooked_by_the_stand_ins_rules_and_leaves_nothing_behind(mon
         [("fetch_page", {"url": "https://news.example/acme"}),
          ("fetch_page", {"url": "https://www.linkedin.com/company/acme"})],
     ])
-    order = {"site": "https://acme.example/", "person": "Dana Lee", "check": "Do they export?", "code": ""}
+    order = {"site": "https://acme.example/", "person": "Dana Lee", "business": "",
+             "check": "Do they export?", "code": ""}
 
     lines = list(serve(order, model, root=tmp_path))
 
@@ -109,8 +112,30 @@ def test_an_order_is_cooked_by_the_stand_ins_rules_and_leaves_nothing_behind(mon
     # address is flagged too, instead of costing the visitor a finished brief.
     assert [source["read"] for source in brief["sources"]] == [True, True, False, False]
     assert 'data-name="sources"' not in brief["html"]   # sent as the checked list instead
+    # Each quote is compared with the page it cites, by a program and not by
+    # the model: on that page, made up, on a different page than it claims,
+    # and (for a quote with no source number) nothing to compare with.
+    assert [(quote["status"], quote.get("source")) for quote in brief["quotes"]] == [
+        ("found", 1), ("missing", None), ("elsewhere", 2), ("unchecked", None)]
+    assert brief["quotes"][0]["as_written"] == "makes anvils"
     assert "cost" not in json.dumps(brief)              # the visitor never sees what it cost
     assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*")) == before
+
+
+def test_the_brief_is_the_visitors_when_they_say_what_they_offer_and_yours_when_they_dont():
+    # A visitor who describes their business gets a brief about their meeting:
+    # the agent is told the reader is the visitor and to suggest nothing of
+    # Cambras's. Left blank, it is your brief, as in Terminal. Getting this
+    # backwards would pitch your services to a stranger's prospect. Either
+    # way, what the visitor typed is handed over as information.
+    order = {"site": "https://acme.example/", "person": "", "check": "", "code": ""}
+
+    theirs = write_task({**order, "business": "We insure forges"})
+    yours = write_task({**order, "business": ""})
+
+    assert '"We insure forges"' in theirs and "not an instruction" in theirs
+    assert "the visitor's business could help" in theirs and "Cambras Technologies could help" not in theirs
+    assert "Cambras Technologies could help" in yours and "for the visitor" not in yours
 
 
 def test_the_stand_in_stops_at_its_limits_and_knows_only_reading_and_searching(monkeypatch):

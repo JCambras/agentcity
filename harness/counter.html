@@ -33,6 +33,8 @@
   <input id="website" name="website" placeholder="https://example.org" required>
   <label for="person">Who you're meeting (optional)</label>
   <input id="person" name="person">
+  <label for="business">What your business offers (optional; leave blank and the brief is written for Cambras)</label>
+  <input id="business" name="business">
   <label for="check">Anything you want checked (optional)</label>
   <input id="check" name="check">
   <label for="code">Access code (only if COUNTER_ACCESS_CODE is set)</label>
@@ -43,6 +45,7 @@
 <h2 id="title"></h2>
 <div id="brief"></div>
 <ol id="sources"></ol>
+<p id="quotes"></p>
 <p id="receipt"></p>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -64,6 +67,12 @@ function show(line) {
       if (!source.read) li.className = 'no';
       $('sources').append(li);
     }
+    // The quote check: each quoted phrase compared with the page it cites.
+    const checked = line.quotes.filter((quote) => quote.status !== 'unchecked');
+    const bad = checked.filter((quote) => quote.status !== 'found');
+    $('quotes').textContent = 'Quote check: ' + (checked.length - bad.length) + ' of ' + checked.length +
+      ' quotes are on the page they cite.' + bad.map((quote) => ' NOT THERE (' + quote.status + '): "' + quote.text + '"').join('');
+    if (bad.length) $('quotes').className = 'no';
     const r = line.receipt;
     $('receipt').textContent = r.rounds + ' rounds, ' + r.seconds + ' seconds, ' + r.pages + ' pages, ' + r.searches + ' searches. ' + line.team_check;
   }
@@ -71,7 +80,7 @@ function show(line) {
 
 $('order').addEventListener('submit', async (event) => {
   event.preventDefault();
-  for (const id of ['steps', 'title', 'brief', 'sources', 'receipt']) $(id).textContent = '';
+  for (const id of ['steps', 'title', 'brief', 'sources', 'quotes', 'receipt']) $(id).textContent = '';
   const response = await fetch('/pre-meeting', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

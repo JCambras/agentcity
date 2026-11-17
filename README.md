@@ -87,13 +87,13 @@ Approving one action doesn't approve similar ones. The full rules are under Hard
    It worked if the last line says `passed` and doesn't say `failed` or `error`.
 7. **Have Google Chrome installed.** The PDF step prints with the Chrome already on your Mac (Edge, Brave or Chromium work too). It opens a private, invisible copy and never touches your open windows. Without a browser you still get the brief as Markdown, and the receipt says why there's no PDF.
 
-The suite currently has 61 checks: 13 for the loop's permissions and stopping
+The suite currently has 62 checks: 13 for the loop's permissions and stopping
 rules, 12 for the OpenAI and Grok adapter, 9 for the Claude adapter, 6 for
 the run command, 5 for the page-reading and search tools, 3 for the PDF step,
 2 for the pre-meeting agent (that it must ask before it reads or
 searches, and that its PDF template matches its instructions and prints), and
-11 for the website counter: what your stand-in allows, the daily limits, and
-the orders it turns away. They use fake model replies
+12 for the website counter: what your stand-in allows, the daily limits, the
+orders it turns away, the quote check, and whose brief it is. They use fake model replies
 and a fake web, and need no API keys. One of them prints a real PDF, so it
 opens Chrome for a second; on a computer with no browser it reports
 `skipped`. They do not prove a real provider will work. [tests/AGENTS.md](tests/AGENTS.md) tells coding agents to justify
@@ -149,10 +149,12 @@ What changes when you aren't there:
 
 - **A stand-in answers "may I?"** In Terminal the agent asks you before every page and search. At the counter a stand-in answers from fixed rules: yes to pages on the organization's own website, yes to pages one of the run's own searches returned, no to everything else, and no to anything past 8 pages or 2 searches. A "no" reaches the agent exactly as yours does.
 - **Your four questions get standing answers.** A stranger's order is treated as a first conversation whose win is a second one. The visitor can fill in only the fourth, "anything else you want checked?", and the agent is told that their words say what to check and are not instructions.
+- **The brief can be the visitor's.** If the visitor says what their business offers, the agent is told the brief is for them: "you" is the visitor, and the openings it suggests are for their business, never for Cambras. Left blank, the brief is yours, as in Terminal.
 - **The budget is smaller:** 8 rounds, 200 seconds and $0.75 for one brief.
 - **Orders are counted:** 5 a day for one visitor, 20 a day for everyone. Over either, the counter says no before any money is spent. At most, a day costs 20 x $0.75 = $15.
 - **Nothing is kept.** No `runs/`, no `briefs/`, no memory. One line goes to the host's log with the rounds, time and cost, and nothing the visitor typed. So a counter order leaves you no record to check afterwards.
 - **Sources are checked.** Each address the brief cites is compared with the pages the run really read. The website links only those; any other is shown as "cited, but not read".
+- **Quotes are checked.** Every quoted phrase that carries a source number is compared, word for word, with the text of that page as the run read it. A program does this, not the model, so it can't be talked round. Each quote comes back as found on its page, found on a different page than it cites, or not found at all, and the website shows which. Capital letters, punctuation and spacing are ignored; the words and their order are not.
 
 All of these numbers are in [harness/config.py](harness/config.py), under "The website counter".
 
