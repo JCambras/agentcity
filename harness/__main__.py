@@ -27,6 +27,9 @@
 # A second command prints a saved brief as a PDF again, for when you change
 # the template and don't want to pay for a new run:
 #   uv run python -m harness pdf pre-meeting briefs/<file>.md
+#
+# A third opens the website counter (harness/web.py) on your Mac, to try it:
+#   uv run python -m harness serve
 
 import argparse
 import json
@@ -111,19 +114,25 @@ def ask_owner(tool, arguments):
     return answer.strip().lower() in ("y", "yes")
 
 
-def ask_questions(name, root=ROOT):
-    # Some agents start by asking you a few fixed questions, kept in plain
-    # text at agents/<name>/questions.md: every line that starts with a number
-    # or a dash is one question. Returns (question, answer) pairs.
-    #
-    # Fixed questions are a list, not an agent: they cost nothing, never
-    # change, and can't wander off script. Pressing Enter skips one. With
-    # nobody at the keyboard, or nothing answered, there are no pairs.
+def read_questions(name, root=ROOT):
+    # Some agents start with a few fixed questions, kept in plain text at
+    # agents/<name>/questions.md: every line that starts with a number or a
+    # dash is one question.
     path = root / "agents" / name / "questions.md"
     if not path.exists():
         return []
     found = [re.match(r"\s*(?:[-*]|\d+[.)])\s+(.+)", line) for line in path.read_text().splitlines()]
-    questions = [match.group(1).strip() for match in found if match]
+    return [match.group(1).strip() for match in found if match]
+
+
+def ask_questions(name, root=ROOT):
+    # Ask you the agent's fixed questions in Terminal. Returns (question,
+    # answer) pairs.
+    #
+    # Fixed questions are a list, not an agent: they cost nothing, never
+    # change, and can't wander off script. Pressing Enter skips one. With
+    # nobody at the keyboard, or nothing answered, there are no pairs.
+    questions = read_questions(name, root)
     if not questions:
         return []
 
@@ -238,9 +247,22 @@ def main(argv=None, root=ROOT):
     pdf_command = commands.add_parser("pdf", help="Print a saved brief as a PDF again.")
     pdf_command.add_argument("agent", help="the agent's folder name, like pre-meeting")
     pdf_command.add_argument("brief", help="the saved brief, like briefs/2026-11-10_14-02-11-pre-meeting.md")
+    serve_command = commands.add_parser("serve", help="Open the website counter on this Mac, to try it.")
+    serve_command.add_argument("--port", type=int, default=8787, help="the port to open it on (default: 8787)")
     args = parser.parse_args(argv)
     if args.command == "pdf":
         return print_again(args.agent, args.brief, root)
+    if args.command == "serve":
+        # The website counter (harness/web.py), on your Mac only: nothing
+        # outside this computer can reach it. It uses the keys in .env.
+        load_dotenv(root / ".env")
+        import uvicorn   # the small web server; loaded here because only this command needs it
+        from harness.web import why_closed
+        print(f"The counter's test page is at http://localhost:{args.port} (press Ctrl+C to close it).")
+        if why_closed():
+            print(f"It will turn every order away until this is fixed: {why_closed()}")
+        uvicorn.run("harness.web:app", host="127.0.0.1", port=args.port, log_level="warning")
+        return 0
 
     # Your keys stay in .env on your Mac. Keys already set in Terminal win.
     load_dotenv(root / ".env")
